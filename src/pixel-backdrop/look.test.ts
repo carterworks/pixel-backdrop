@@ -314,7 +314,7 @@ const complete: BackdropDisplay = {
   look: {
     grid: "#0000000a",
     vignette: { clear: 33, edge: "#e6d3d3" },
-    colour: false,
+    color: false,
     stops: ["#2bd96b", "#e3f01c"],
     levels: 2,
     dither: true,
@@ -445,7 +445,7 @@ test("a plain display sets none of a display's attributes or properties, and sho
 
 const paletted = Object.entries(
   DISPLAYS as Record<string, BackdropDisplay>,
-).filter(([, display]) => display.look?.colour !== true);
+).filter(([, display]) => display.look?.color !== true);
 
 test.each(paletted)("the canvas is in %s's palette", (_, display) => {
   const { paletteBase, paletteInk } = resolve({ display }).data;
@@ -453,14 +453,14 @@ test.each(paletted)("the canvas is in %s's palette", (_, display) => {
   expect([paletteBase, paletteInk]).toEqual([display.base, display.ink]);
 });
 
-test("a colour display shows the toy in its own colours, on its base", () => {
+test("a color display shows the toy in its own colours, on its base", () => {
   const look = resolve({
     toy: tuned,
     display: {
       base: "#000000",
       ink: "#ffffff",
       look: {
-        colour: true,
+        color: true,
         stops: ["#ff0000"],
         levels: 4,
         dither: true,

@@ -59,7 +59,7 @@ exports[`crags on backlit > markup 1`] = `
 
 exports[`crags on backlit 1`] = `"e3ea095d0a7f3dab6ce7cb149954c74a8adec8450968cbd25746cccf49a04350 over 1 changed frames"`;
 
-exports[`crags on colour > markup 1`] = `
+exports[`crags on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -109,7 +109,7 @@ exports[`crags on colour > markup 1`] = `
 }
 `;
 
-exports[`crags on colour 1`] = `"cd124ba06de64d59ee0e6be0dd2d15e2879d9f6e8892cd2267a0b1ffc93ea502 over 1 changed frames"`;
+exports[`crags on color 1`] = `"cd124ba06de64d59ee0e6be0dd2d15e2879d9f6e8892cd2267a0b1ffc93ea502 over 1 changed frames"`;
 
 exports[`crags on dark > markup 1`] = `
 {
@@ -395,7 +395,7 @@ exports[`culture on backlit > markup 1`] = `
 
 exports[`culture on backlit 1`] = `"370b3f402ab5f89c60ee08a906a770396acd3d0d50302502577910cf5f6d5783 over 500 changed frames"`;
 
-exports[`culture on colour > markup 1`] = `
+exports[`culture on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -445,7 +445,7 @@ exports[`culture on colour > markup 1`] = `
 }
 `;
 
-exports[`culture on colour 1`] = `"d8a7093c055ff9514fd414245eaa905a0813223442d676c29838a4f1ced5b121 over 500 changed frames"`;
+exports[`culture on color 1`] = `"d8a7093c055ff9514fd414245eaa905a0813223442d676c29838a4f1ced5b121 over 500 changed frames"`;
 
 exports[`culture on dark > markup 1`] = `
 {
@@ -731,7 +731,7 @@ exports[`horizon on backlit > markup 1`] = `
 
 exports[`horizon on backlit 1`] = `"aa854c97749c3722d42cdca6b5928434a756fc2bece31bf56b3b36c2c02b2e30 over 1 changed frames"`;
 
-exports[`horizon on colour > markup 1`] = `
+exports[`horizon on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -781,7 +781,7 @@ exports[`horizon on colour > markup 1`] = `
 }
 `;
 
-exports[`horizon on colour 1`] = `"f9cb3ec770f9ec92c243d794e6cfa436e2ed5cb950fb8cd6700f2e46b0854dd5 over 1 changed frames"`;
+exports[`horizon on color 1`] = `"f9cb3ec770f9ec92c243d794e6cfa436e2ed5cb950fb8cd6700f2e46b0854dd5 over 1 changed frames"`;
 
 exports[`horizon on dark > markup 1`] = `
 {
@@ -1067,7 +1067,7 @@ exports[`mote on backlit > markup 1`] = `
 
 exports[`mote on backlit 1`] = `"ae035132d1c680be60703ce81bc146738a985fac0e1dd9a718882dc3bc8adadb over 439 changed frames"`;
 
-exports[`mote on colour > markup 1`] = `
+exports[`mote on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -1117,7 +1117,7 @@ exports[`mote on colour > markup 1`] = `
 }
 `;
 
-exports[`mote on colour 1`] = `"f93282af229d7f097f9144d0beafd6c4a7a75321b4b05f19f81b9286831f411b over 439 changed frames"`;
+exports[`mote on color 1`] = `"f93282af229d7f097f9144d0beafd6c4a7a75321b4b05f19f81b9286831f411b over 439 changed frames"`;
 
 exports[`mote on dark > markup 1`] = `
 {
@@ -1403,7 +1403,7 @@ exports[`peaks on backlit > markup 1`] = `
 
 exports[`peaks on backlit 1`] = `"d7a9dffe90cc565215cbfdc42af989039a709f97bf8959fbc10fd59a0a3b1f26 over 1 changed frames"`;
 
-exports[`peaks on colour > markup 1`] = `
+exports[`peaks on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -1453,7 +1453,7 @@ exports[`peaks on colour > markup 1`] = `
 }
 `;
 
-exports[`peaks on colour 1`] = `"39fc641c679b785a0cf99f37a29cd6a54ae87d4eb79b0fb07abde99987e5f146 over 1 changed frames"`;
+exports[`peaks on color 1`] = `"39fc641c679b785a0cf99f37a29cd6a54ae87d4eb79b0fb07abde99987e5f146 over 1 changed frames"`;
 
 exports[`peaks on dark > markup 1`] = `
 {
@@ -1739,7 +1739,7 @@ exports[`pinbed on backlit > markup 1`] = `
 
 exports[`pinbed on backlit 1`] = `"96ffabd672b752ff73569a3e835e5f91c5a4122ee5ad655d96f5c57383d9dca9 over 374 changed frames"`;
 
-exports[`pinbed on colour > markup 1`] = `
+exports[`pinbed on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -1789,7 +1789,7 @@ exports[`pinbed on colour > markup 1`] = `
 }
 `;
 
-exports[`pinbed on colour 1`] = `"c34a25da175ace0f21d47097c710c8d37984375cbf964e1b39f78a9c8a12218c over 344 changed frames"`;
+exports[`pinbed on color 1`] = `"c34a25da175ace0f21d47097c710c8d37984375cbf964e1b39f78a9c8a12218c over 344 changed frames"`;
 
 exports[`pinbed on dark > markup 1`] = `
 {
@@ -2075,7 +2075,7 @@ exports[`planet on backlit > markup 1`] = `
 
 exports[`planet on backlit 1`] = `"678569dbf0b878bd524d60426f75c6c1e4f36df0f20f283350314b8a5129e136 over 500 changed frames"`;
 
-exports[`planet on colour > markup 1`] = `
+exports[`planet on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -2125,7 +2125,7 @@ exports[`planet on colour > markup 1`] = `
 }
 `;
 
-exports[`planet on colour 1`] = `"056bf72da6a6b22294d94f756a24768ad3a72c15e1545496becba8c4e70885a9 over 500 changed frames"`;
+exports[`planet on color 1`] = `"056bf72da6a6b22294d94f756a24768ad3a72c15e1545496becba8c4e70885a9 over 500 changed frames"`;
 
 exports[`planet on dark > markup 1`] = `
 {
@@ -2411,7 +2411,7 @@ exports[`pond on backlit > markup 1`] = `
 
 exports[`pond on backlit 1`] = `"6ffa201ae47e359d8e6777b3aa30eda0825420e45b181a2382352ce0034a46ac over 501 changed frames"`;
 
-exports[`pond on colour > markup 1`] = `
+exports[`pond on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -2461,7 +2461,7 @@ exports[`pond on colour > markup 1`] = `
 }
 `;
 
-exports[`pond on colour 1`] = `"787fa17129728bd685cdaeff3ff00ce141a06f914c18ac03ccaba2017f773cfe over 501 changed frames"`;
+exports[`pond on color 1`] = `"787fa17129728bd685cdaeff3ff00ce141a06f914c18ac03ccaba2017f773cfe over 501 changed frames"`;
 
 exports[`pond on dark > markup 1`] = `
 {
@@ -2747,7 +2747,7 @@ exports[`prism on backlit > markup 1`] = `
 
 exports[`prism on backlit 1`] = `"94463c6f871c81f2d8d1f0ad8e06391208238e217289c75d4872b669cdd74178 over 244 changed frames"`;
 
-exports[`prism on colour > markup 1`] = `
+exports[`prism on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -2797,7 +2797,7 @@ exports[`prism on colour > markup 1`] = `
 }
 `;
 
-exports[`prism on colour 1`] = `"fccfb895945da93a0ffafa764670ff8313247e60d6668f655c8ee3ced0d0a1cb over 226 changed frames"`;
+exports[`prism on color 1`] = `"fccfb895945da93a0ffafa764670ff8313247e60d6668f655c8ee3ced0d0a1cb over 226 changed frames"`;
 
 exports[`prism on dark > markup 1`] = `
 {
@@ -3083,7 +3083,7 @@ exports[`shimmer on backlit > markup 1`] = `
 
 exports[`shimmer on backlit 1`] = `"f603ae2311479eaf3d7d23a7075ecbc1b13606a406f5d3a1016105c852f21700 over 220 changed frames"`;
 
-exports[`shimmer on colour > markup 1`] = `
+exports[`shimmer on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -3133,7 +3133,7 @@ exports[`shimmer on colour > markup 1`] = `
 }
 `;
 
-exports[`shimmer on colour 1`] = `"186aae6c1bf5bc03ade35fb2a4432eb67e1c6a98ee95e53d461381541fab0c32 over 195 changed frames"`;
+exports[`shimmer on color 1`] = `"186aae6c1bf5bc03ade35fb2a4432eb67e1c6a98ee95e53d461381541fab0c32 over 195 changed frames"`;
 
 exports[`shimmer on dark > markup 1`] = `
 {
@@ -3419,7 +3419,7 @@ exports[`silt on backlit > markup 1`] = `
 
 exports[`silt on backlit 1`] = `"c35ae5752c7eba7d28f816350fc36d0cef6a3168b085a5fc8f0d325245b95fa5 over 401 changed frames"`;
 
-exports[`silt on colour > markup 1`] = `
+exports[`silt on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -3469,7 +3469,7 @@ exports[`silt on colour > markup 1`] = `
 }
 `;
 
-exports[`silt on colour 1`] = `"66742a4ff88e6c8b462e15085d74fa764eda3ace23f2b28e2e8057509cd96cb5 over 333 changed frames"`;
+exports[`silt on color 1`] = `"66742a4ff88e6c8b462e15085d74fa764eda3ace23f2b28e2e8057509cd96cb5 over 333 changed frames"`;
 
 exports[`silt on dark > markup 1`] = `
 {
@@ -3755,7 +3755,7 @@ exports[`wax on backlit > markup 1`] = `
 
 exports[`wax on backlit 1`] = `"d3924a55e5b4e74ed7e3b3f7071dd6de5ccfc01ed0b76dfc75266014c70231f6 over 499 changed frames"`;
 
-exports[`wax on colour > markup 1`] = `
+exports[`wax on color > markup 1`] = `
 {
   "backdropData": {},
   "backdropStyle": {
@@ -3805,7 +3805,7 @@ exports[`wax on colour > markup 1`] = `
 }
 `;
 
-exports[`wax on colour 1`] = `"73dd12e474f8ddae7509f9e993ea28e42b1aaee8e0543f2d876d2ad8343611f0 over 499 changed frames"`;
+exports[`wax on color 1`] = `"73dd12e474f8ddae7509f9e993ea28e42b1aaee8e0543f2d876d2ad8343611f0 over 499 changed frames"`;
 
 exports[`wax on dark > markup 1`] = `
 {

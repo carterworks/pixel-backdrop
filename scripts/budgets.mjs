@@ -27,7 +27,7 @@ const LIMITS = {
     panel: 76_800,
     backlit: 51_200,
     graded: 51_200,
-    colour: 51_200,
+    color: 51_200,
   },
   canvasPixelsRead: {
     light: 0,
@@ -35,7 +35,7 @@ const LIMITS = {
     panel: 0,
     backlit: 0,
     graded: 0,
-    colour: 0,
+    color: 0,
   },
   canvasCalls: {
     light: 2,
@@ -43,7 +43,7 @@ const LIMITS = {
     panel: 3,
     backlit: 2,
     graded: 2,
-    colour: 2,
+    color: 2,
   },
 };
 

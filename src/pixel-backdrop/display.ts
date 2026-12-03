@@ -21,7 +21,7 @@ export type DisplayLook = {
    * recoloured from the base to the ink, so stops, levels and dither do
    * nothing. The base is still the screen behind it.
    */
-  colour?: boolean;
+  color?: boolean;
   /** Colours spaced evenly between the base and the ink, which the scale runs through. */
   stops?: string[];
   /** Shades the scale snaps to; without it, every shade between. */

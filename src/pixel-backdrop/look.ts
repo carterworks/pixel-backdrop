@@ -75,7 +75,7 @@ export function resolveLook(input: LookInput): ResolvedLook {
   const { tweaks, display, columns } = input;
   const look = display.look;
   const { base, ink } = knobs;
-  const palette = look?.colour !== true;
+  const palette = look?.color !== true;
   // A tweaked ghost sets both responses itself.
   const ghostOf = Object.hasOwn(tweaks, "ghost") ? undefined : look;
   return {
