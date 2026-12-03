@@ -417,7 +417,6 @@ test.each(Object.entries(DISPLAYS))(
     const look = resolve({ display, tweaks: { shape: "subpixel" } });
 
     expect(look.hostStyle["--backdrop-display-screen"]).toBe("#000");
-    expect(look.data.paletteBase).toBe(display.base);
   },
 );
 
@@ -444,14 +443,15 @@ test("a plain display sets none of a display's attributes or properties, and sho
   expect(look.data).toMatchObject({ ghost: "55", noise: "12" });
 });
 
-test.each(Object.entries(DISPLAYS))(
-  "the canvas is in %s's palette",
-  (_, display) => {
-    const { paletteBase, paletteInk } = resolve({ display }).data;
+const paletted = Object.entries(
+  DISPLAYS as Record<string, BackdropDisplay>,
+).filter(([, display]) => display.look?.colour !== true);
 
-    expect([paletteBase, paletteInk]).toEqual([display.base, display.ink]);
-  },
-);
+test.each(paletted)("the canvas is in %s's palette", (_, display) => {
+  const { paletteBase, paletteInk } = resolve({ display }).data;
+
+  expect([paletteBase, paletteInk]).toEqual([display.base, display.ink]);
+});
 
 test("a colour display shows the toy in its own colours, on its base", () => {
   const look = resolve({

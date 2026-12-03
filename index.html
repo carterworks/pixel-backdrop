@@ -152,15 +152,16 @@
       play(toy.value);
 
       const dress = ({ base, ink, look }) => {
+        const palette = !look?.colour;
         const data = {
           shadow: look?.shadow?.opacity,
           shadowX: look?.shadow?.x,
           shadowY: look?.shadow?.y,
-          paletteBase: base,
-          paletteInk: ink,
-          paletteStops: look?.stops?.join(" "),
-          paletteLevels: look?.levels,
-          paletteDither: look?.dither ? "" : undefined,
+          paletteBase: palette ? base : undefined,
+          paletteInk: palette ? ink : undefined,
+          paletteStops: palette ? look?.stops?.join(" ") : undefined,
+          paletteLevels: palette ? look?.levels : undefined,
+          paletteDither: palette && look?.dither ? "" : undefined,
           ghostRise: look?.ghostRise,
           ghostFall: look?.ghostFall,
         };

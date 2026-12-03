@@ -27,9 +27,24 @@ const LIMITS = {
     panel: 76_800,
     backlit: 51_200,
     graded: 51_200,
+    colour: 51_200,
   },
-  canvasPixelsRead: { light: 0, dark: 0, panel: 0, backlit: 0, graded: 0 },
-  canvasCalls: { light: 2, dark: 2, panel: 3, backlit: 2, graded: 2 },
+  canvasPixelsRead: {
+    light: 0,
+    dark: 0,
+    panel: 0,
+    backlit: 0,
+    graded: 0,
+    colour: 0,
+  },
+  canvasCalls: {
+    light: 2,
+    dark: 2,
+    panel: 3,
+    backlit: 2,
+    graded: 2,
+    colour: 2,
+  },
 };
 
 /** Runs in the page before its scripts: seeds `Math.random`, and counts canvas work per frame. */
