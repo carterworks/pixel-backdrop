@@ -233,6 +233,7 @@ const SHAPES = {
   dash: true,
   slash: true,
   cross: true,
+  subpixel: true,
 } satisfies Record<BackdropKnobs["shape"], true>;
 
 test("the shape knob offers every shape the canvas draws", () => {

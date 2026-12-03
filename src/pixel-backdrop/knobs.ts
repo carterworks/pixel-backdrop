@@ -32,6 +32,7 @@ export const KNOBS = {
     | "dash"
     | "slash"
     | "cross"
+    | "subpixel"
   >(),
   /** Share of each previous frame the panel keeps, in percent. */
   ghost: numeric,

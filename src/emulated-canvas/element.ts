@@ -54,7 +54,10 @@ const ATTRIBUTES = [
  * `"square"` (default), `"circle"`, `"ring"`, `"diamond"`, `"hex"` (pointy
  * top, odd rows half a cell right), `"triangle"` (two cells wide, up and down
  * by turns, interlocking), `"dash"` (a horizontal capsule),
- * `"slash"` (bottom left to top right) or `"cross"`. With the defaults the
+ * `"slash"` (bottom left to top right), `"cross"` or `"subpixel"` (an LCD's
+ * red, green and blue stripes, each lighting its channel of the pixel, on a
+ * black matrix, their light spread over it so they mix back into the
+ * frame's colours, as a camera sees a lit panel). With the defaults the
  * outer canvas is a straight 1:1 mirror. A page can instead size cells from
  * CSS by setting `--emulated-canvas-scale` to a length on the element, which
  * then follows viewport changes without any script.
@@ -98,7 +101,7 @@ const ATTRIBUTES = [
  * @attr {number} [data-height=64] - The bitmap's height, in pixels.
  * @attr {number} [data-scale=1] - Cell size, in CSS pixels.
  * @attr {number} [data-gap=0] - Space between cells, in CSS pixels.
- * @attr {"square" | "circle" | "ring" | "diamond" | "hex" | "triangle" | "dash" | "slash" | "cross"} [data-shape=square] - Cell form, inscribed in the cell.
+ * @attr {"square" | "circle" | "ring" | "diamond" | "hex" | "triangle" | "dash" | "slash" | "cross" | "subpixel"} [data-shape=square] - Cell form, inscribed in the cell.
  * @attr {number} [data-shadow=0] - Opacity, 0–100, of the shadow each pixel darker than unlit casts.
  * @attr {number} [data-shadow-x=0] - The shadow's horizontal offset, in whole CSS pixels.
  * @attr {number} [data-shadow-y=0] - The shadow's vertical offset, in whole CSS pixels.

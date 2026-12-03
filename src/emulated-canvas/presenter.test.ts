@@ -235,6 +235,148 @@ describe("a cell shape", () => {
     expect(/\.up \{[^}]*\}/.exec(style())![0]).not.toContain("mask");
   });
 
+  test("subpixel paints its matrix black whatever the gap colour, and casts no shadow", () => {
+    const { canvases, style } = mountGrid({
+      shape: "subpixel",
+      gap: 2,
+      shadow: SHADOW,
+    });
+
+    expect(style()).toContain("#000 0");
+    expect(style()).not.toContain("--emulated-canvas-gap-color");
+    expect(canvases().map(({ className }) => className)).toEqual([
+      "",
+      "rgb",
+      "glow",
+    ]);
+  });
+
+  test("a subpixel panel lays its glow over the stripes on a bitmap-sized canvas of plain paint, never filtered, blended or masked", () => {
+    const { canvases, style } = mountGrid({
+      shape: "subpixel",
+      gap: 2,
+    });
+
+    const [, , glow] = canvases();
+    expect(canvases().map(({ className }) => className)).toEqual([
+      "",
+      "rgb",
+      "glow",
+    ]);
+    expect(glow).toMatchObject({ width: 2, height: 2 });
+    expect(style()).toContain("visibility: hidden");
+    expect(style()).toMatch(/\.glow \{[^}]*image-rendering: auto/);
+    const rules = canvasRules(style()).join();
+    for (const costly of ["filter", "blur", "blend", "mask", "opacity"]) {
+      expect(rules).not.toContain(costly);
+    }
+  });
+
+  /**
+   * What the browser shows where the glow, `shown` opaque, falls on the black
+   * matrix and on a stripe, as straight RGBA bytes.
+   */
+  const lit = (glow: number[], stripe: number[] = [0, 0, 0]) =>
+    [0, 1, 2].map(
+      (c) => (glow[3] / 255) * glow[c] + (1 - glow[3] / 255) * stripe[c],
+    );
+
+  /** Each pixel's glow, then its three stripes, from a glowing panel shown `frame`. */
+  function glowing(frame: ImageData) {
+    const { presenter, canvases } = mountGrid(
+      { shape: "subpixel", gap: 2 },
+      frame.width,
+    );
+    presenter.show(frame);
+    const [, rgb, glow] = canvases().map(pixelsOf);
+    const pixel = (pixels: number[], at: number) =>
+      pixels.slice(at * 4, at * 4 + 4);
+    return Array.from({ length: frame.width * frame.height }, (_, at) => ({
+      glow: pixel(glow, at),
+      stripes: [0, 1, 2].map((k) => pixel(rgb, at * 3 + k)),
+    }));
+  }
+
+  test("a glowing panel shows 0.8 of the frame's light over its matrix and adds it to each stripe's channel, as an additive blend would", () => {
+    const COLOUR = [100, 50, 20, 255];
+    const light = [80, 40, 16];
+
+    for (const { glow, stripes } of glowing(
+      grid([COLOUR, COLOUR], [COLOUR, COLOUR]),
+    )) {
+      lit(glow).forEach((value, c) => expect(value).toBeCloseTo(light[c], 0));
+      stripes.forEach((stripe, k) =>
+        lit(glow, stripe).forEach((value, c) =>
+          expect(value).toBeCloseTo(light[c] + (c === k ? COLOUR[c] : 0), 0),
+        ),
+      );
+    }
+  });
+
+  test("a glowing panel's light spreads an eighth of a pixel's to each side, as a blur of half a stride, out to the next cell", () => {
+    const OFF = [0, 0, 0, 255];
+    const ON = [255, 255, 255, 255];
+
+    const pixels = glowing(grid([OFF, ON, OFF], [OFF, ON, OFF]));
+
+    const spread = [0.8 * (255 / 8), 0.8 * ((6 * 255) / 8), 0.8 * (255 / 8)];
+    pixels.forEach(({ glow }, at) =>
+      lit(glow).forEach((value) =>
+        expect(value).toBeCloseTo(spread[at % 3], 0),
+      ),
+    );
+  });
+
+  test("a bright, saturated colour keeps its matrix true and lets its weaker stripe fall short, as the glow leaves it too little room", () => {
+    const ORANGE = [248, 155, 3, 255];
+
+    const [{ glow, stripes }] = glowing(grid([ORANGE], [ORANGE]));
+
+    lit(glow).forEach((value, c) =>
+      expect(value).toBeCloseTo(0.8 * ORANGE[c], 0),
+    );
+    expect(lit(glow, stripes[0])[0]).toBeCloseTo(255, 0);
+    expect(lit(glow, stripes[1])[1]).toBeLessThan(0.8 * ORANGE[1] + ORANGE[1]);
+    expect(lit(glow, stripes[1])[1]).toBeGreaterThan(ORANGE[1]);
+  });
+
+  test("a glowing panel's present allocates nothing", () => {
+    const { presenter } = mountGrid({ shape: "subpixel", gap: 2 });
+    const frame = grid([GREEN, BLUE], [RED, WHITE]);
+    presenter.show(frame);
+
+    const allocations = countAllocations();
+    try {
+      presenter.show(frame);
+    } finally {
+      allocations.restore();
+    }
+
+    expect(allocations.count()).toBe(0);
+  });
+
+  test.each(SHAPES.filter((shape) => shape !== "subpixel"))(
+    "%s has no glow",
+    (shape) => {
+      const { canvases, style } = mount({ shape, gap: 2 });
+
+      expect(canvases().some(({ className }) => className === "glow")).toBe(
+        false,
+      );
+      expect(style()).not.toContain(".glow");
+    },
+  );
+
+  test("going back to square from subpixel removes the stripes and their glow", () => {
+    const { presenter, canvases, style } = mountGrid({ shape: "subpixel" });
+
+    presenter.configure({ ...PLAIN, shape: "square" });
+
+    expect(canvases()).toHaveLength(1);
+    expect(style()).not.toContain(".glow");
+    expect(presenter.needsPixels).toBe(false);
+  });
+
   test("going back to square removes the shifted canvas", () => {
     const { presenter, canvases } = mountGrid({ shape: "hex" });
 
