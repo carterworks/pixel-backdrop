@@ -92,6 +92,9 @@
         data-scale="5"
         data-gap="1"
       ></emulated-canvas>
+      <p id="subpixel-link" hidden>
+        <a href="subpixel.html">Subpixel colour →</a>
+      </p>
       <code>npm i @carterworks/pixel-backdrop</code>
       <a href="https://github.com/carterworks/pixel-backdrop">GitHub</a>
     </main>
@@ -186,6 +189,8 @@
       shape.onchange = () => {
         backdrop.configure({ shape: shape.value });
         inline.dataset.shape = shape.value;
+        document.getElementById("subpixel-link").hidden =
+          shape.value !== "subpixel";
       };
       settingsToggle(toggle, card);
       frameMeter(document.querySelector(".fps"));
