@@ -233,6 +233,7 @@ const SHAPES = {
   dash: true,
   slash: true,
   cross: true,
+  subpixel: true,
 } satisfies Record<BackdropKnobs["shape"], true>;
 
 test("the shape knob offers every shape the canvas draws", () => {
@@ -408,6 +409,16 @@ test("a tweaked base colours the screen the vignette darkens", () => {
       "radial-gradient(farthest-corner, transparent 33%, rgb(110 0 0 / 0.173))",
   });
 });
+
+test.each(Object.entries(DISPLAYS))(
+  "a subpixel panel's screen past its last cell is its black matrix on %s",
+  (_, display) => {
+    const look = resolve({ display, tweaks: { shape: "subpixel" } });
+
+    expect(look.hostStyle["--backdrop-display-screen"]).toBe("#000");
+    expect(look.data.paletteBase).toBe(display.base);
+  },
+);
 
 test("a plain display sets none of a display's attributes or properties, and shows the toy's own look", () => {
   const look = resolve({ toy: tuned, display: light });

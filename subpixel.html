@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>pixel-backdrop · subpixel colour</title>
+    <meta
+      name="description"
+      content="Full colour on an emulated LCD: every pixel split into red, green and blue stripes."
+    />
+    <link rel="stylesheet" href="demo.css" />
+    <style>
+      :root {
+        --base: #0a0a0c;
+        color-scheme: dark;
+      }
+      body {
+        background: #000;
+        color: #c8c8d0;
+        font: 15px/1.5 ui-monospace, Menlo, monospace;
+        margin: 0;
+      }
+      #stage {
+        display: grid;
+        inset: 0;
+        overflow: hidden;
+        place-items: center;
+        position: fixed;
+      }
+      main {
+        background: rgb(10 10 12 / 0.88);
+        border: 1px solid #2a2a30;
+        box-sizing: border-box;
+        left: 1rem;
+        top: 1rem;
+        max-inline-size: min(22rem, calc(100vw - 2rem));
+        padding: 1rem 1.25rem;
+        position: fixed;
+      }
+      h1 {
+        font-size: inherit;
+        margin: 0;
+      }
+      p {
+        margin: 0 0 1rem;
+      }
+      label {
+        align-items: center;
+        display: flex;
+        gap: 1rem;
+        justify-content: space-between;
+        margin-block: 0.25rem;
+      }
+      select,
+      a {
+        color: inherit;
+        font: inherit;
+      }
+      select {
+        background: transparent;
+        border: 1px solid currentColor;
+      }
+      input[type="range"] {
+        accent-color: #c8c8d0;
+        inline-size: 10rem;
+      }
+      output {
+        inline-size: 4ch;
+        text-align: end;
+      }
+      .zoom {
+        display: flex;
+        gap: 0.5rem;
+      }
+      footer {
+        display: flex;
+        justify-content: space-between;
+        margin-block-start: 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <emulated-canvas
+        id="screen"
+        data-width="160"
+        data-height="90"
+        data-shape="subpixel"
+      ></emulated-canvas>
+    </div>
+
+    <main id="card">
+      <h1>Subpixel colour</h1>
+      <p>
+        No palette: each pixel is lit as three stripes, red, green and blue, on
+        a black matrix. Zoom out and they mix back into the colour they split.
+      </p>
+      <label>Scene <select id="scene"></select></label>
+      <label
+        >Zoom
+        <span class="zoom"
+          ><input id="zoom" type="range" min="2" max="48" value="12" /><output
+            id="zoom-value"
+          ></output></span
+      ></label>
+      <label>Drift zoom <input id="drift" type="checkbox" /></label>
+      <label
+        >Shape
+        <select id="shape">
+          <option>subpixel</option>
+          <option>square</option>
+        </select></label
+      >
+      <footer>
+        <a href="./">← Backdrop</a>
+        <a href="https://github.com/carterworks/pixel-backdrop">GitHub</a>
+      </footer>
+    </main>
+
+    <button
+      id="toggle"
+      type="button"
+      aria-label="Settings"
+      aria-controls="card"
+      aria-expanded="true"
+    >
+      <svg viewBox="0 0 9 9" aria-hidden="true">
+        <path
+          d="M0 1h9v1H0zM2 0h2v3H2zM0 4h9v1H0zM5 3h2v3H5zM0 7h9v1H0zM2 6h2v3H2z"
+        />
+      </svg>
+    </button>
+
+    <div class="fps" hidden>
+      <p id="fps-rate"></p>
+      <p id="fps-low"></p>
+      <svg viewBox="0 0 60 1" preserveAspectRatio="none" aria-hidden="true">
+        <polyline id="fps-history"></polyline>
+      </svg>
+    </div>
+
+    <script type="module">
+      import "./dist/emulated-canvas/element.js";
+      import { frameMeter, settingsToggle } from "./demo.js";
+
+      const $ = (id) => document.getElementById(id);
+      const screen = $("screen");
+      const [W, H] = [screen.width, screen.height];
+      const context = screen.getContext("2d");
+      const image = new ImageData(W, H);
+      const pixels = image.data;
+
+      const hsl = (h, s, l, out, at) => {
+        const a = s * Math.min(l, 1 - l);
+        for (const [c, n] of [
+          [0, 0],
+          [1, 8],
+          [2, 4],
+        ]) {
+          const k = (n + h / 30) % 12;
+          out[at + c] =
+            255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
+        }
+        out[at + 3] = 255;
+      };
+
+      const SWATCHES = [
+        ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ffffff", "#808080"],
+        ["#ff7a00", "#ff5fa2", "#00b39b", "#7b3fe4", "#8b5a2b", "#f4f4f2", "#1e90ff", "#c6ff00"],
+      ];
+
+      const LOG = [
+        [["#9aa0ff", "~/src/api"]],
+        [["#5fd068", "> "], ["#e8e8e8", "make test"]],
+        [["#5fd068", "ok  "], ["#b0b0b8", "auth    0.4s"]],
+        [["#5fd068", "ok  "], ["#b0b0b8", "billing 1.1s"]],
+        [["#ffcc33", "warn"], ["#b0b0b8", " retry x2"]],
+        [["#ff4d4d", "FAIL"], ["#b0b0b8", " sync   2.0s"]],
+        [["#ff9de2", "diff "], ["#5fd068", "+12 "], ["#ff4d4d", "-3"]],
+      ];
+
+      const SCENES = {
+        Swatches(t) {
+          context.fillStyle = "#000";
+          context.fillRect(0, 0, W, H);
+          const [cols, rows] = [SWATCHES[0].length, SWATCHES.length];
+          const [cw, ch] = [Math.floor(W / cols), Math.floor((H - 10) / rows)];
+          SWATCHES.forEach((row, y) =>
+            row.forEach((colour, x) => {
+              context.fillStyle = colour;
+              context.fillRect(x * cw + 2, y * ch + 2, cw - 4, ch - 4);
+            }),
+          );
+          for (let x = 0; x < W; x += 1) {
+            hsl((x / W) * 360 + t * 0.02, 1, 0.5, pixels, 0);
+            context.fillStyle = `rgb(${pixels[0]} ${pixels[1]} ${pixels[2]})`;
+            context.fillRect(x, H - 8, 1, 6);
+          }
+        },
+        Spectrum(t) {
+          for (let y = 0, at = 0; y < H; y += 1) {
+            const l = 1 - y / (H - 1);
+            for (let x = 0; x < W; x += 1, at += 4) {
+              hsl(((x / W) * 360 + t * 0.03) % 360, 1, l, pixels, at);
+            }
+          }
+          context.putImageData(image, 0, 0);
+        },
+        Plasma(t) {
+          const s = t * 0.001;
+          for (let y = 0, at = 0; y < H; y += 1) {
+            for (let x = 0; x < W; x += 1, at += 4) {
+              const v =
+                Math.sin(x * 0.06 + s) +
+                Math.sin(y * 0.08 - s * 1.3) +
+                Math.sin((x + y) * 0.04 + s * 0.7) +
+                Math.sin(Math.hypot(x - W / 2, y - H / 2) * 0.09 - s * 1.6);
+              hsl(((v + 4) * 45 + t * 0.01) % 360, 0.9, 0.5, pixels, at);
+            }
+          }
+          context.putImageData(image, 0, 0);
+        },
+        Terminal(t) {
+          context.fillStyle = "#121214";
+          context.fillRect(0, 0, W, H);
+          context.font = "8px ui-monospace, Menlo, monospace";
+          context.textBaseline = "top";
+          const typed = Math.floor(t / 70) % 260;
+          let budget = typed;
+          let y = 3;
+          let cursor = [4, 3];
+          for (const line of LOG) {
+            let x = 4;
+            for (const [colour, text] of line) {
+              const shown = text.slice(0, Math.max(0, budget));
+              budget -= text.length;
+              context.fillStyle = colour;
+              context.fillText(shown, x, y);
+              x += context.measureText(shown).width;
+              if (shown.length > 0) cursor = [x, y];
+            }
+            if (budget <= 0) break;
+            y += 11;
+          }
+          if (Math.floor(t / 500) % 2 === 0) {
+            context.fillStyle = "#ff5a1f";
+            context.fillRect(Math.round(cursor[0]) + 1, cursor[1], 1, 9);
+          }
+        },
+      };
+
+      const scene = $("scene");
+      scene.append(...Object.keys(SCENES).map((name) => new Option(name)));
+
+      const zoom = $("zoom");
+      const setZoom = (cell) => {
+        const scale = Math.round(cell * 10) / 10;
+        screen.style.setProperty("--emulated-canvas-scale", `${scale}px`);
+        const gap = scale >= 8 ? Math.round(scale / 8) : 0;
+        if (screen.dataset.gap !== String(gap)) screen.dataset.gap = gap;
+        $("zoom-value").value = `${Math.round(scale)}px`;
+      };
+      zoom.oninput = () => setZoom(Number(zoom.value));
+      setZoom(Number(zoom.value));
+
+      $("shape").onchange = (event) => (screen.dataset.shape = event.target.value);
+      scene.onchange = () => screen.transition();
+
+      const still = matchMedia("(prefers-reduced-motion: reduce)");
+      let driftFrom;
+      const frame = (now) => {
+        const t = still.matches ? 0 : now;
+        SCENES[scene.value](t);
+        if ($("drift").checked && !still.matches) {
+          if (driftFrom === undefined) {
+            const [min, max] = [Number(zoom.min), Number(zoom.max)];
+            const phase = Math.log(Number(zoom.value) / min) / Math.log(max / min);
+            driftFrom = now - Math.acos(1 - 2 * phase) * 4000;
+          }
+          const phase = (1 - Math.cos((now - driftFrom) / 4000)) / 2;
+          const [min, max] = [Number(zoom.min), Number(zoom.max)];
+          const cell = min * (max / min) ** phase;
+          zoom.value = cell;
+          setZoom(cell);
+        } else driftFrom = undefined;
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+
+      settingsToggle($("toggle"), $("card"));
+      frameMeter(document.querySelector(".fps"));
+    </script>
+  </body>

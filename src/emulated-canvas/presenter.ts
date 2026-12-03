@@ -12,6 +12,7 @@ export const SHAPES = [
   "dash",
   "slash",
   "cross",
+  "subpixel",
 ] as const;
 
 export type PixelShape = (typeof SHAPES)[number];
@@ -52,6 +53,7 @@ function echoStyle({ opacity, x, y }: Geometry["shadow"]) {
 }
 
 const INK = "var(--emulated-canvas-gap-color, Canvas)";
+const MATRIX = "#000";
 const CELL = "var(--scale)";
 const STRIDE = "var(--stride)";
 
@@ -79,8 +81,8 @@ const corner = (from: number, x: string, y: string) =>
  * masked instead, which never changes, so it costs once.
  */
 function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
-  const stripes = (direction: string) =>
-    `repeating-linear-gradient(${direction}, ${INK} 0 ${lead}px, transparent 0 calc(${lead}px + ${CELL}), ${INK} 0 ${STRIDE})`;
+  const stripes = (direction: string, ink = INK) =>
+    `repeating-linear-gradient(${direction}, ${ink} 0 ${lead}px, transparent 0 calc(${lead}px + ${CELL}), ${ink} 0 ${STRIDE})`;
   const gaps = gap > 0 ? [stripes("to right"), stripes("to bottom")] : [];
   // An odd gap leaves the cell half a pixel off the tile's centre.
   const offset = lead - gap / 2;
@@ -97,6 +99,15 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
   switch (shape) {
     case "square":
       return paint(...gaps);
+    case "subpixel": {
+      // A panel's stripes sit closer than its rows, so their gaps are thinner.
+      // Its matrix is black whatever the page, as it is unlit, like a stripe
+      // whose channel is off.
+      const between = Math.max(1, Math.round(gap / 2));
+      const third = `calc(${STRIDE} / 3)`;
+      const columns = `repeating-linear-gradient(to right, ${MATRIX} 0 ${Math.floor(between / 2)}px, transparent 0 calc(${third} - ${Math.ceil(between / 2)}px), ${MATRIX} 0 ${third})`;
+      return paint(...(gap > 0 ? [columns, stripes("to bottom", MATRIX)] : []));
+    }
     case "circle":
       return paint(
         tile(
@@ -186,9 +197,13 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
 type Shifted = {
   name: string;
   columns: number;
-  /** Half a stride right, or left. */
-  right: boolean;
+  /** Strides per pixel, 1 unless set. */
+  span?: number;
+  /** How far right of the display, in strides. */
+  offset: number;
   source: (column: number, row: number) => number;
+  /** Lit by `shine` as a subpixel panel's stripes, under its glow. */
+  shines?: boolean;
   /** Covers every cell, so the display under it is hidden and left undrawn. */
   covers?: boolean;
   mask?: string;
@@ -207,7 +222,7 @@ const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
     {
       name: "odd",
       columns,
-      right: true,
+      offset: 0.5,
       source: (column, row) => (row % 2 === 1 ? column : -1),
     },
   ],
@@ -215,16 +230,27 @@ const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
     {
       name: "up",
       columns: columns + 1,
-      right: false,
+      offset: -0.5,
       source: (column, row) => column - ((column + row) % 2),
       covers: true,
     },
     {
       name: "down",
       columns: columns + 1,
-      right: false,
+      offset: -0.5,
       source: (column, row) => column - ((column + row + 1) % 2),
       mask: downTriangles(),
+    },
+  ],
+  subpixel: (columns) => [
+    {
+      name: "rgb",
+      columns: columns * 3,
+      span: 1 / 3,
+      offset: 0,
+      source: (column) => Math.floor(column / 3),
+      shines: true,
+      covers: true,
     },
   ],
 };
@@ -241,18 +267,125 @@ function downTriangles() {
   return `${wedge} ${STRIDE} 0 / ${size}, ${wedge} calc(2 * ${STRIDE}) ${STRIDE} / ${size}`;
 }
 
+const glows = (shape: PixelShape) =>
+  SHIFTED[shape]?.(0).some(({ shines }) => shines) ?? false;
+
+/**
+ * A camera sees a lit panel's light spread over its stripes and their matrix,
+ * so the stripes blend back into the colour they split: the frame's colours
+ * blurred by half a stride, added at this strength. A blur filter and an
+ * additive blend over a canvas that changes every present cost software
+ * rendering more than everything else on the page put together, so both are
+ * worked out here at the bitmap's size instead, and the glow is laid over the
+ * matrix as plain paint, smoothed by the browser's own upscaling.
+ */
+const GLOW = 0.8;
+
+const GLOW_STYLE = `
+    :host {
+      isolation: isolate;
+    }
+    .glow {
+      image-rendering: auto;
+      inset: 0 auto auto 0;
+      pointer-events: none;
+      position: absolute;
+      z-index: 1;
+    }`;
+
+type Glowing = {
+  context: CanvasRenderingContext2D;
+  image: ImageData;
+  /** Each pixel's red, green and blue light, then the glow it adds. */
+  light: Float32Array;
+  /** The light blurred along its row. */
+  across: Float32Array;
+};
+
+/**
+ * Lights the glow and the stripes under it from the frame's pixels. Plain
+ * paint can only cover, never add, so the glow is each pixel's blurred light
+ * at full brightness, as opaque as that light is bright: over the black
+ * matrix, exactly the light. A stripe shows through the rest, so it is lit
+ * brighter to make up the sum, its channel plus the glow, clipped at white.
+ * A bright, saturated colour's glow can leave too little showing through for
+ * its weaker stripes to reach that sum, and they fall short rather than dim
+ * the matrix, which keeps the panel reading as the colour it shows. The
+ * [1, 6, 1] / 8 kernel spreads as far as a blur of half a stride.
+ */
+function shine(
+  pixels: Uint8ClampedArray,
+  columns: number,
+  rows: number,
+  { image, light, across }: Glowing,
+  stripes: Uint8ClampedArray,
+) {
+  for (let at = 0, i = 0; at < light.length; at += 3, i += 4) {
+    const alpha = pixels[i + 3] / 255;
+    light[at] = pixels[i] * alpha;
+    light[at + 1] = pixels[i + 1] * alpha;
+    light[at + 2] = pixels[i + 2] * alpha;
+  }
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const at = (row * columns + column) * 3;
+      const left = column > 0 ? at - 3 : at;
+      const right = column < columns - 1 ? at + 3 : at;
+      for (let c = 0; c < 3; c += 1) {
+        across[at + c] =
+          (light[left + c] + 6 * light[at + c] + light[right + c]) / 8;
+      }
+    }
+  }
+  const glow = image.data;
+  const line = columns * 3;
+  for (let row = 0, pixel = 0; row < rows; row += 1) {
+    const up = row > 0 ? -line : 0;
+    const down = row < rows - 1 ? line : 0;
+    for (let column = 0; column < columns; column += 1, pixel += 1) {
+      const at = pixel * 3;
+      const i = pixel * 4;
+      let peak = 0;
+      for (let c = 0; c < 3; c += 1) {
+        const blurred =
+          (across[at + up + c] + 6 * across[at + c] + across[at + down + c]) /
+          8;
+        light[at + c] = GLOW * blurred;
+        peak = Math.max(peak, light[at + c]);
+      }
+      const cover = Math.round(peak);
+      const shown = cover / 255;
+      for (let c = 0; c < 3; c += 1) {
+        glow[i + c] = cover === 0 ? 0 : Math.min(255, light[at + c] / shown);
+      }
+      glow[i + 3] = cover;
+      for (let k = 0; k < 3; k += 1) {
+        const stripe = (pixel * 3 + k) * 4;
+        for (let c = 0; c < 3; c += 1) {
+          const sum = Math.min(
+            255,
+            light[at + c] + (c === k ? pixels[i + c] : 0),
+          );
+          stripes[stripe + c] = (sum - shown * glow[i + c]) / (1 - shown);
+        }
+        stripes[stripe + 3] = pixels[i + 3];
+      }
+    }
+  }
+}
+
 const covered = (shape: PixelShape) =>
   SHIFTED[shape]?.(0).some(({ covers }) => covers) ?? false;
 
-function shiftedStyle({ name, columns, right, mask }: Shifted) {
+function shiftedStyle({ name, columns, span = 1, offset, mask }: Shifted) {
   return `
     .${name} {
-      inline-size: calc(${columns} * var(--stride));
+      inline-size: calc(${columns * span} * var(--stride));
       inset: 0 auto auto 0;
       ${mask ? `mask: ${mask};` : ""}
       pointer-events: none;
       position: absolute;
-      translate: calc(var(--stride) / ${right ? 2 : -2});
+      ${offset === 0 ? "" : `translate: calc(var(--stride) / ${1 / offset});`}
     }`;
 }
 
@@ -313,6 +446,7 @@ function displayStyle(
       .join("")}
     ${(SHIFTED[shape]?.(columns) ?? []).map(shiftedStyle).join("")}
     ${covered(shape) ? "canvas:not([class]) { visibility: hidden; }" : ""}
+    ${glows(shape) ? GLOW_STYLE : ""}
     ${echoStyle(shadow)}`;
 }
 
@@ -341,6 +475,8 @@ export class Presenter {
   /** The same pixels a word each, kept while the frame keeps its buffer. */
   #shownWords?: Uint32Array;
   #shiftedShape?: PixelShape;
+  /** Made only for a subpixel panel, so no other shape pays for it. */
+  #glow?: Glowing;
   /** The display is hidden under shifted canvases, so drawing it would be wasted. */
   #covered = false;
   #shifted: {
@@ -349,6 +485,7 @@ export class Presenter {
     words: Uint32Array;
     /** For each pixel, the index of the frame's pixel it shows, or -1 for none. */
     from: Int32Array;
+    shines: boolean;
   }[] = [];
   readonly #factor: Rgb = [1, 1, 1];
   readonly #paint: Rgb = [0, 0, 0];
@@ -370,8 +507,14 @@ export class Presenter {
 
   /** Rewrites the stylesheet, so it belongs to attribute changes, never to a present. */
   configure(geometry: Geometry) {
-    this.#showEcho(geometry.shadow);
+    // A subpixel panel is backlit, with no backplate to cast a shadow on.
+    this.#showEcho(
+      geometry.shape === "subpixel"
+        ? { ...geometry.shadow, opacity: 0 }
+        : geometry.shadow,
+    );
     this.#shift(geometry.shape);
+    this.#showGlow(glows(geometry.shape));
     this.#style.textContent = displayStyle(this.#columns, this.#rows, geometry);
   }
 
@@ -404,20 +547,56 @@ export class Presenter {
           }
         }
         return [
-          { context, image, words: new Uint32Array(image.data.buffer), from },
+          {
+            context,
+            image,
+            words: new Uint32Array(image.data.buffer),
+            from,
+            shines: shifted.shines ?? false,
+          },
         ];
       },
     );
     this.#showShifted();
   }
 
+  #showGlow(on: boolean) {
+    if (on === (this.#glow !== undefined)) return;
+    this.#glow?.context.canvas.remove();
+    this.#glow = undefined;
+    if (!on) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "glow";
+    canvas.width = this.#columns;
+    canvas.height = this.#rows;
+    const context = canvas.getContext("2d");
+    if (context === null) return;
+    (this.#shifted.at(-1)?.context.canvas ?? this.#display).after(canvas);
+    const length = this.#columns * this.#rows * 3;
+    this.#glow = {
+      context,
+      image: new ImageData(this.#columns, this.#rows),
+      light: new Float32Array(length),
+      across: new Float32Array(length),
+    };
+    this.#showShifted();
+  }
+
   #showShifted() {
     const words = this.#shownWords;
-    if (this.#shown === undefined || words === undefined) return;
+    const shown = this.#shown;
+    if (shown === undefined || words === undefined) return;
+    const glow = this.#glow;
     for (const shifted of this.#shifted) {
       const { from } = shifted;
-      for (let at = 0; at < from.length; at += 1) {
-        shifted.words[at] = from[at] < 0 ? 0 : words[from[at]];
+      if (shifted.shines) {
+        if (glow === undefined) continue;
+        shine(shown.data, this.#columns, this.#rows, glow, shifted.image.data);
+        glow.context.putImageData(glow.image, 0, 0);
+      } else {
+        for (let at = 0; at < from.length; at += 1) {
+          shifted.words[at] = from[at] < 0 ? 0 : words[from[at]];
+        }
       }
       shifted.context.putImageData(shifted.image, 0, 0);
     }

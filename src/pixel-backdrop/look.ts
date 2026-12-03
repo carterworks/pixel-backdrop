@@ -104,7 +104,9 @@ export function resolveLook(input: LookInput): ResolvedLook {
         : undefined,
     },
     hostStyle: {
-      "--backdrop-display-screen": look && base,
+      // A subpixel panel's matrix is black, out past its last cell too.
+      "--backdrop-display-screen":
+        knobs.shape === "subpixel" ? "#000" : look && base,
       "--backdrop-display-grid": look?.grid,
       "--backdrop-display-vignette":
         look?.vignette && vignette(look.vignette, base),
