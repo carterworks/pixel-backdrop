@@ -75,6 +75,7 @@ export function resolveLook(input: LookInput): ResolvedLook {
   const { tweaks, display, columns } = input;
   const look = display.look;
   const { base, ink } = knobs;
+  const palette = look?.colour !== true;
   // A tweaked ghost sets both responses itself.
   const ghostOf = Object.hasOwn(tweaks, "ghost") ? undefined : look;
   return {
@@ -91,12 +92,12 @@ export function resolveLook(input: LookInput): ResolvedLook {
       shadow: text(look?.shadow?.opacity),
       shadowX: text(look?.shadow?.x),
       shadowY: text(look?.shadow?.y),
-      paletteBase: base,
-      paletteInk: ink,
-      paletteStops: look?.stops?.join(" "),
-      paletteLevels: text(look?.levels),
-      paletteDither: look?.dither ? "" : undefined,
-      paletteInvert: negative(input.toy, base, ink) ? "" : undefined,
+      paletteBase: palette ? base : undefined,
+      paletteInk: palette ? ink : undefined,
+      paletteStops: palette ? look?.stops?.join(" ") : undefined,
+      paletteLevels: palette ? text(look?.levels) : undefined,
+      paletteDither: palette && look?.dither ? "" : undefined,
+      paletteInvert: palette && negative(input.toy, base, ink) ? "" : undefined,
     },
     canvasStyle: {
       "--emulated-canvas-scale": knobs.autoFit

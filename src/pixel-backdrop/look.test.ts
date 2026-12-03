@@ -314,6 +314,7 @@ const complete: BackdropDisplay = {
   look: {
     grid: "#0000000a",
     vignette: { clear: 33, edge: "#e6d3d3" },
+    colour: false,
     stops: ["#2bd96b", "#e3f01c"],
     levels: 2,
     dither: true,
@@ -451,6 +452,38 @@ test.each(Object.entries(DISPLAYS))(
     expect([paletteBase, paletteInk]).toEqual([display.base, display.ink]);
   },
 );
+
+test("a colour display shows the toy in its own colours, on its base", () => {
+  const look = resolve({
+    toy: tuned,
+    display: {
+      base: "#000000",
+      ink: "#ffffff",
+      look: {
+        colour: true,
+        stops: ["#ff0000"],
+        levels: 4,
+        dither: true,
+        gap: 1,
+        ghostRise: 30,
+        ghostFall: 50,
+      },
+    },
+  });
+
+  for (const key of [
+    "paletteBase",
+    "paletteInk",
+    "paletteStops",
+    "paletteLevels",
+    "paletteDither",
+    "paletteInvert",
+  ]) {
+    expect(look.data[key]).toBeUndefined();
+  }
+  expect(look.hostStyle["--backdrop-display-screen"]).toBe("#000000");
+  expect(look.data).toMatchObject({ ghostRise: "30", ghostFall: "50" });
+});
 
 test("the noise's feature size reaches the canvas in its own pixels, scaled from the tuned width", () => {
   expect(resolve({ tweaks: { noiseScale: 15 } }).data.noiseScale).toBe("30");
