@@ -2745,7 +2745,7 @@ exports[`prism on backlit > markup 1`] = `
 }
 `;
 
-exports[`prism on backlit 1`] = `"94463c6f871c81f2d8d1f0ad8e06391208238e217289c75d4872b669cdd74178 over 244 changed frames"`;
+exports[`prism on backlit 1`] = `"4b8c67ec4b622043ea90d2e7a89959f736d87c87920bbe9c02506fc3a3b71561 over 501 changed frames"`;
 
 exports[`prism on color > markup 1`] = `
 {
@@ -2797,7 +2797,7 @@ exports[`prism on color > markup 1`] = `
 }
 `;
 
-exports[`prism on color 1`] = `"fccfb895945da93a0ffafa764670ff8313247e60d6668f655c8ee3ced0d0a1cb over 226 changed frames"`;
+exports[`prism on color 1`] = `"278d07474cdc8c7610af37096e0254605b6e72cb9c0899ee80af35f41ecbb20e over 501 changed frames"`;
 
 exports[`prism on dark > markup 1`] = `
 {
@@ -2847,7 +2847,7 @@ exports[`prism on dark > markup 1`] = `
 }
 `;
 
-exports[`prism on dark 1`] = `"be2e02130284ada2295ecbe2c1b1c660431d228ad0613c827b73abd0efae4a57 over 255 changed frames"`;
+exports[`prism on dark 1`] = `"b887ff7b309bd36fe0cbedcdc8cea853a761f30084baba963a71f56eb370ea1c over 501 changed frames"`;
 
 exports[`prism on graded > markup 1`] = `
 {
@@ -2903,7 +2903,7 @@ exports[`prism on graded > markup 1`] = `
 }
 `;
 
-exports[`prism on graded 1`] = `"18897977d2e7c524f2fb6f72f130c1a6df5df6cde014dae9a0d802ba97fb85b5 over 226 changed frames"`;
+exports[`prism on graded 1`] = `"d421f18bad9b5a5dc1da4f5e3064431f61c448b1dfcd766224c597a972f89088 over 501 changed frames"`;
 
 exports[`prism on light > markup 1`] = `
 {
@@ -2953,7 +2953,7 @@ exports[`prism on light > markup 1`] = `
 }
 `;
 
-exports[`prism on light 1`] = `"2552b728340cbd086db3206b1079d03bcfb24ad5b4f5433cbea72906f7989d89 over 255 changed frames"`;
+exports[`prism on light 1`] = `"d013ae927ce74b621f497a6747e46f83a279240a17628594cc18c367f544649d over 501 changed frames"`;
 
 exports[`prism on panel > markup 1`] = `
 {
@@ -3022,7 +3022,7 @@ exports[`prism on panel > markup 1`] = `
 }
 `;
 
-exports[`prism on panel 1`] = `"d14f3093b1f066f59a8a9842d832684476ea7b67833f065dbcb5326c372f7aee over 221 changed frames"`;
+exports[`prism on panel 1`] = `"0922907a6cef22ec00d88dda7c8cbf889c8f60aa9e7670bd2019717ee4a6d61d over 501 changed frames"`;
 
 exports[`shimmer on backlit > markup 1`] = `
 {

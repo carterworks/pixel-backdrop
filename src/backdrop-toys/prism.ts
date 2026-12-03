@@ -1,4 +1,3 @@
-import { clamp } from "../lib/clamp.ts";
 import {
   frameLoop,
   pointOn,
@@ -24,7 +23,26 @@ const INDEX = 1.42;
 const DISPERSION = 0.2;
 /** Boundaries a ray crosses or reflects off before it is let go. */
 const BOUNCES = 6;
-const SPIN_MS = 1200;
+/** Radians per ms it turns at on its own: a turn a minute. */
+const DRIFT = (2 * Math.PI) / 60_000;
+/**
+ * How long it turns on its own after the start or the last input, then how
+ * long it eases to rest over, together well inside the 30 s the contract
+ * allows.
+ */
+const DRIFT_MS = 15_000;
+const EASE_OUT_MS = 4000;
+/** Radians per ms each press adds, which fade to nothing with this time constant. */
+const KICK = (2 * Math.PI) / 1500;
+const KICK_FADE_MS = 900;
+/** Spin below which a press's push has faded out. */
+const SPUN = DRIFT / 100;
+/** A press squeezes the prism by this share and lights its glass, over this long. */
+const SQUEEZE = 0.12;
+const PRESS_MS = 240;
+/** Where the light comes from before the pointer has moved: off the left, a little low. */
+const FROM_X = -1;
+const FROM_Y = 0.3;
 /** Light per pixel that shows about two thirds bright; more saturates to white. */
 const EXPOSURE = 3;
 /** The light the whole beam carries, enough that its middle shows white. */
@@ -32,15 +50,21 @@ const LIGHT = 4;
 const GLASS = [0.12, 0.15, 0.2];
 
 /**
- * A white beam shines from the pointer into a glass prism and leaves it split
- * into a spectrum, each colour bent by its own index. Light adds up, so where
- * every colour overlaps, in the beam and where it enters the glass, it shows
- * white, and the colours only part once the glass has bent them apart. A press
- * turns the prism a third of a turn, swinging the spectrum round.
+ * A white beam shines in from off the canvas into a glass prism in the
+ * middle of the view and leaves it split into a spectrum, each colour bent by
+ * its own index. Light adds up, so where every colour overlaps, in the beam
+ * and where it enters the glass, it shows white, and the colours only part
+ * once the glass has bent them apart.
+ *
+ * Behind a page's content the prism itself is hidden, so the light is what
+ * shows: it comes in from the edge along the line from the prism through the
+ * pointer, and the prism turns slowly, sweeping the spectrum round. Each
+ * press squeezes the prism like a button and spins it faster, presses
+ * adding up, the push fading away. A while after the last input it eases to
+ * rest, as every toy must.
  *
  * It draws on transparent, each pixel as opaque as its brightest channel, into
- * its own image data put whole each frame, and sleeps until the pointer moves
- * or the prism turns.
+ * its own image data put whole each frame.
  */
 export const prism: Toy = {
   id: "prism",
@@ -81,26 +105,41 @@ export const prism: Toy = {
     const corners = new Float64Array(6);
     let centreX = 0;
     let centreY = 0;
-    let sourceX = 0;
-    let sourceY = 0;
+    const fromLength = Math.hypot(FROM_X, FROM_Y);
+    /** The way to the light from the prism's centre, a unit vector. */
+    let fromX = FROM_X / fromLength;
+    let fromY = FROM_Y / fromLength;
     let angle = -Math.PI / 2;
-    let spinFrom = angle;
-    let spinTo = angle;
-    let spinStart: number | undefined;
-    let spinning = false;
+    let kick = 0;
+    let touchedAt: number | undefined;
+    let pressedAt = -Infinity;
+    let last: number | undefined;
     let dirty = true;
 
     const fit = () => {
       const { left, top, right, bottom } = visibleCells(canvas);
       centreX = (left + right) / 2;
       centreY = (top + bottom) / 2;
-      sourceX = left + (right - left) * 0.08;
-      sourceY = centreY + (bottom - top) * 0.14;
       dirty = true;
     };
 
-    const place = () => {
-      const radius = RADIUS * scale;
+    /** The drift's speed at `now`: full, then easing to rest. */
+    const drift = (now: number) => {
+      touchedAt ??= now;
+      const easing = (now - touchedAt - DRIFT_MS) / EASE_OUT_MS;
+      if (easing <= 0) return DRIFT;
+      if (easing >= 1) return 0;
+      return (DRIFT / 2) * (1 + Math.cos(Math.PI * easing));
+    };
+
+    /** How far through a press's squeeze, 0 at rest and 1 at its deepest. */
+    const squeeze = (now: number) => {
+      const progress = (now - pressedAt) / PRESS_MS;
+      return progress >= 0 && progress < 1 ? Math.sin(Math.PI * progress) : 0;
+    };
+
+    const place = (squeezed: number) => {
+      const radius = RADIUS * scale * (1 - SQUEEZE * squeezed);
       for (let corner = 0; corner < 3; corner += 1) {
         const at = angle + (corner * 2 * Math.PI) / 3;
         corners[corner * 2] = centreX + radius * Math.cos(at);
@@ -231,42 +270,58 @@ export const prism: Toy = {
     };
 
     const draw = (now: number) => {
-      if (spinning) {
-        spinStart ??= now;
-        const progress = Math.min(1, (now - spinStart) / SPIN_MS);
-        const eased = progress * progress * (3 - 2 * progress);
-        angle = spinFrom + (spinTo - spinFrom) * eased;
-        if (progress === 1) spinning = false;
+      const elapsed = last === undefined ? 0 : now - last;
+      last = now;
+      kick *= Math.exp(-elapsed / KICK_FADE_MS);
+      if (kick < SPUN) kick = 0;
+      const speed = drift(now) + kick;
+      const squeezed = squeeze(now);
+      const pressing = squeezed > 0 || now - pressedAt < PRESS_MS;
+      if (speed > 0 || pressing) {
+        angle += speed * elapsed;
         dirty = true;
       }
-      if (!dirty) return false;
+      if (!dirty) {
+        last = undefined;
+        return false;
+      }
       dirty = false;
-      place();
+      place(squeezed);
       light.fill(0);
+      const glow = 1 + 3 * squeezed;
       for (let edge = 0; edge < 3; edge += 1) {
         stroke(
           corners[edge * 2],
           corners[edge * 2 + 1],
           corners[((edge + 1) % 3) * 2],
           corners[((edge + 1) % 3) * 2 + 1],
-          GLASS[0],
-          GLASS[1],
-          GLASS[2],
+          GLASS[0] * glow,
+          GLASS[1] * glow,
+          GLASS[2] * glow,
         );
       }
-      let dx = centreX - sourceX;
-      let dy = centreY - sourceY;
-      const length = Math.hypot(dx, dy);
-      if (length > 1e-6) {
-        dx /= length;
-        dy /= length;
-        const half = BEAM * scale;
-        for (let ray = 0; ray < ACROSS; ray += 1) {
-          const offset = half * ((2 * ray) / (ACROSS - 1) - 1);
-          const x = sourceX - dy * offset;
-          const y = sourceY + dx * offset;
-          for (let hue = 0; hue < HUES; hue += 1) trace(x, y, dx, dy, hue);
-        }
+      // The light starts where the line from the prism through the pointer leaves the canvas.
+      const reach = Math.min(
+        fromX > 0
+          ? (width - centreX) / fromX
+          : fromX < 0
+            ? -centreX / fromX
+            : Infinity,
+        fromY > 0
+          ? (height - centreY) / fromY
+          : fromY < 0
+            ? -centreY / fromY
+            : Infinity,
+      );
+      const sourceX = centreX + fromX * reach;
+      const sourceY = centreY + fromY * reach;
+      const half = BEAM * scale;
+      for (let ray = 0; ray < ACROSS; ray += 1) {
+        const offset = half * ((2 * ray) / (ACROSS - 1) - 1);
+        const x = sourceX + fromY * offset;
+        const y = sourceY - fromX * offset;
+        for (let hue = 0; hue < HUES; hue += 1)
+          trace(x, y, -fromX, -fromY, hue);
       }
       for (let at = 0, i = 0; at < light.length; at += 3, i += 4) {
         const r = tone[Math.min(1023, (light[at] * 256) | 0)];
@@ -280,25 +335,30 @@ export const prism: Toy = {
         pixels[i + 3] = alpha;
       }
       context.putImageData(image, 0, 0);
-      return spinning;
+      return true;
     };
 
     const { wake, stop } = frameLoop(draw);
 
     const aim = (event: PointerEvent) => {
       const point = pointOn(canvas, event);
-      sourceX = clamp(point.x, 0, width);
-      sourceY = clamp(point.y, 0, height);
+      const dx = point.x - centreX;
+      const dy = point.y - centreY;
+      const length = Math.hypot(dx, dy);
+      // Inside the glass the pointer gives no clear way in, so the light stays put.
+      if (length > RADIUS * scale) {
+        fromX = dx / length;
+        fromY = dy / length;
+      }
+      touchedAt = performance.now();
       dirty = true;
       wake();
     };
 
     const onDown = (event: PointerEvent) => {
       aim(event);
-      spinFrom = angle;
-      spinTo = (spinning ? spinTo : angle) + (2 * Math.PI) / 3;
-      spinStart = undefined;
-      spinning = true;
+      kick += KICK;
+      pressedAt = performance.now();
       wake();
     };
 

@@ -59,17 +59,45 @@ function rowsLitBy(x: number, channel: number) {
 const mean = (values: number[]) =>
   values.reduce((sum, value) => sum + value, 0) / values.length;
 
-test("a beam shows white from its source to the glass, where every colour still overlaps", async () => {
-  pointerAt(canvas, "pointermove", 10, 100);
+/** The brightest channel's weakest over rows `from` to `to` of column `x`: white where the beam crosses it. */
+function whitestIn(x: number, from: number, to: number) {
+  let whitest = 0;
+  for (let y = from; y <= to; y += 1) {
+    whitest = Math.max(whitest, Math.min(...shown(x, y)));
+  }
+  return whitest;
+}
+
+/** How far apart two frames are, summed over every pixel's channels as shown. */
+function distance(from: Uint8ClampedArray, to: Uint8ClampedArray) {
+  let sum = 0;
+  for (let at = 0; at < from.length; at += 4) {
+    for (let c = 0; c < 3; c += 1) {
+      sum += Math.abs(
+        (from[at + c] * from[at + 3] - to[at + c] * to[at + 3]) / 255,
+      );
+    }
+  }
+  return sum;
+}
+
+test("the light comes in white from off the left edge to start with", async () => {
   await frames(1);
 
-  // A third of the way from the source to the prism's centre, on the beam's axis.
-  const colour = shown(Math.round(10 + 70 / 3), Math.round(100 - 20 / 3));
-  expect(Math.min(...colour)).toBeGreaterThan(200);
+  expect(whitestIn(1, 90, 118)).toBeGreaterThan(200);
+});
+
+test("the beam comes in from the edge through the pointer and on to the prism, so it never ends at the pointer", async () => {
+  pointerAt(canvas, "pointermove", 40, 40);
+  await frames(1);
+
+  for (const at of [12, 40, 60]) {
+    expect(Math.min(...shown(at, at))).toBeGreaterThan(200);
+  }
+  expect(whitestIn(1, 90, 118)).toBe(0);
 });
 
 test("the light leaves the prism split into a spectrum, red bent least and violet most", async () => {
-  pointerAt(canvas, "pointermove", 10, 100);
   await frames(1);
 
   const red = rowsLitBy(SIZE - 1, 0);
@@ -83,38 +111,46 @@ test("the light leaves the prism split into a spectrum, red bent least and viole
   expect(mean(green)).toBeLessThan(mean(blue));
 });
 
-test("the beam shines from wherever the pointer is", async () => {
-  pointerAt(canvas, "pointermove", 150, 20);
+test("it turns slowly on its own, then eases to rest within 30 s of the last input", async () => {
   await frames(1);
+  const first = bitmap().pixels.slice();
+  await vi.advanceTimersByTimeAsync(10_000);
 
-  expect(Math.min(...shown(140, 25))).toBeGreaterThan(200);
-  expect(Math.max(...shown(15, 100))).toBe(0);
-});
-
-test("a press turns the prism a third of a turn, which looks as it did, and then the loop sleeps", async () => {
-  pointerAt(canvas, "pointermove", 10, 100);
-  await frames(1);
-  const before = bitmap().pixels.slice();
-
-  pointerAt(canvas, "pointerdown", 10, 100);
-  await frames(30);
-  const turning = bitmap().pixels.slice();
+  expect(bitmap().pixels).not.toEqual(first);
   expect(vi.getTimerCount()).toBeGreaterThan(0);
-  await frames(60);
 
-  const after = bitmap().pixels;
-  expect(turning).not.toEqual(before);
+  pointerAt(canvas, "pointermove", 20, 120);
+  await vi.advanceTimersByTimeAsync(25_000);
   expect(vi.getTimerCount()).toBe(0);
-  let largest = 0;
-  for (let at = 0; at < after.length; at += 1) {
-    largest = Math.max(largest, Math.abs(after[at] - before[at]));
-  }
-  expect(largest).toBeLessThanOrEqual(2);
 });
 
-test("it draws once on start and sleeps until the pointer moves", async () => {
-  await frames(2);
+test("a press spins it faster, and presses add up", async () => {
+  const turned = async (presses: number) => {
+    stop();
+    stop = prism.start(canvas);
+    await frames(1);
+    const before = bitmap().pixels.slice();
+    for (let press = 0; press < presses; press += 1) {
+      pointerAt(canvas, "pointerdown", 10, 100);
+    }
+    await frames(2);
+    return distance(before, bitmap().pixels);
+  };
+
+  const drifting = await turned(0);
+  const once = await turned(1);
+  const thrice = await turned(3);
+
+  expect(once).toBeGreaterThan(drifting * 4);
+  expect(thrice).toBeGreaterThan(once * 1.5);
+});
+
+test("after presses it still comes to rest within 30 s", async () => {
+  await frames(1);
+  for (let press = 0; press < 8; press += 1) {
+    pointerAt(canvas, "pointerdown", 10, 100);
+  }
+  await vi.advanceTimersByTimeAsync(29_000);
 
   expect(vi.getTimerCount()).toBe(0);
-  expect(bitmap().pixels.some((value) => value > 0)).toBe(true);
 });
