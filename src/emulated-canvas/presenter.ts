@@ -186,8 +186,10 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
 type Shifted = {
   name: string;
   columns: number;
-  /** Half a stride right, or left. */
-  right: boolean;
+  /** Strides per pixel, 1 unless set. */
+  span?: number;
+  /** How far right of the display, in strides. */
+  offset: number;
   source: (column: number, row: number) => number;
   /** Covers every cell, so the display under it is hidden and left undrawn. */
   covers?: boolean;
@@ -207,7 +209,7 @@ const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
     {
       name: "odd",
       columns,
-      right: true,
+      offset: 0.5,
       source: (column, row) => (row % 2 === 1 ? column : -1),
     },
   ],
@@ -215,14 +217,14 @@ const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
     {
       name: "up",
       columns: columns + 1,
-      right: false,
+      offset: -0.5,
       source: (column, row) => column - ((column + row) % 2),
       covers: true,
     },
     {
       name: "down",
       columns: columns + 1,
-      right: false,
+      offset: -0.5,
       source: (column, row) => column - ((column + row + 1) % 2),
       mask: downTriangles(),
     },
@@ -244,15 +246,15 @@ function downTriangles() {
 const covered = (shape: PixelShape) =>
   SHIFTED[shape]?.(0).some(({ covers }) => covers) ?? false;
 
-function shiftedStyle({ name, columns, right, mask }: Shifted) {
+function shiftedStyle({ name, columns, span = 1, offset, mask }: Shifted) {
   return `
     .${name} {
-      inline-size: calc(${columns} * var(--stride));
+      inline-size: calc(${columns * span} * var(--stride));
       inset: 0 auto auto 0;
       ${mask ? `mask: ${mask};` : ""}
       pointer-events: none;
       position: absolute;
-      translate: calc(var(--stride) / ${right ? 2 : -2});
+      ${offset === 0 ? "" : `translate: calc(var(--stride) / ${1 / offset});`}
     }`;
 }
 
