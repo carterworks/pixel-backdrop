@@ -4,6 +4,7 @@ import { mote } from "./mote.ts";
 import { pinbed } from "./pinbed.ts";
 import { planet } from "./planet.ts";
 import { pond } from "./pond.ts";
+import { prism } from "./prism.ts";
 import { shimmer } from "./shimmer.ts";
 import { silt } from "./silt.ts";
 import { wax } from "./wax.ts";
@@ -24,4 +25,5 @@ export const TOYS: Toy[] = [
   horizon,
   crags,
   planet,
+  prism,
 ];

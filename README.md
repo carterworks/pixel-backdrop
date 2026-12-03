@@ -40,6 +40,7 @@ Set `display` before the element is defined and its first frame is already in it
 - `setToy(id)` picks a toy from `TOYS` in `@carterworks/pixel-backdrop/toys`.
 - `play(toy)` runs your own.
 - `configure({ shape: "hex" })` changes a knob; `reset()` undoes it.
+- `look: { colour: true, … }` shows each toy in the colours it draws instead of the palette, a full-colour panel. Pair it with `configure({ shape: "subpixel" })` and the Prism toy.
 - The `--backdrop-*` custom properties in `pixel-backdrop.css` set the defaults.
 - `--backdrop-page-color` is the colour a plain display paints its gaps in.
 
