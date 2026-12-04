@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/carterworks/pixel-backdrop/compare/v0.2.0...v0.3.0) (2026-12-04)
+
+
+### Features
+
+* **demo:** keep the demo pages' settings in the URL ([#9](https://github.com/carterworks/pixel-backdrop/issues/9)) ([ee5ed3a](https://github.com/carterworks/pixel-backdrop/commit/ee5ed3a3e630f07a3b0dd4c9e6539d080145a337))
+
 ## [0.2.0](https://github.com/carterworks/pixel-backdrop/compare/v0.1.1...v0.2.0) (2026-12-04)
 
 
