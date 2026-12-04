@@ -46,6 +46,7 @@ export const pond: Toy = {
   id: "pond",
   label: "Still Pond",
   look: { ghost: 50, noise: 10 },
+  colors: ["#06204a", "#0a5fa8", "#1fb5d6", "#bff6ff"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

@@ -42,6 +42,12 @@ export type Toy = {
    * is darker than its base runs the palette the other way for it.
    */
   picture?: boolean;
+  /**
+   * The colours a toy that draws in white shows in on a full-colour display,
+   * from its faintest shade to its brightest, as hex. Without them it shows
+   * white there; a palette display ignores them.
+   */
+  colors?: readonly string[];
   start(canvas: ToyCanvas): () => void;
 };
 

@@ -59,6 +59,61 @@ exports[`crags on backlit > markup 1`] = `
 
 exports[`crags on backlit 1`] = `"e3ea095d0a7f3dab6ce7cb149954c74a8adec8450968cbd25746cccf49a04350 over 1 changed frames"`;
 
+exports[`crags on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "70",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#f4c38a",
+    "data-palette-stops": "#2a1a12 #7a3e1d #c8743a",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`crags on color 1`] = `"17d1f28bb8e5f20f0db7737964e2813ca985dd75bbdd75bfa746518211ee9c32 over 1 changed frames"`;
+
 exports[`crags on dark > markup 1`] = `
 {
   "backdropData": {},
@@ -342,6 +397,61 @@ exports[`culture on backlit > markup 1`] = `
 `;
 
 exports[`culture on backlit 1`] = `"370b3f402ab5f89c60ee08a906a770396acd3d0d50302502577910cf5f6d5783 over 500 changed frames"`;
+
+exports[`culture on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "70",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#c6ff4a",
+    "data-palette-stops": "#0a3d4a #0f8a6a #2fe08a",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`culture on color 1`] = `"44e147502536fd30813d856962c0bbd7276c7d7c2b6e3b4d8e845a6415bf3f05 over 500 changed frames"`;
 
 exports[`culture on dark > markup 1`] = `
 {
@@ -627,6 +737,61 @@ exports[`horizon on backlit > markup 1`] = `
 
 exports[`horizon on backlit 1`] = `"aa854c97749c3722d42cdca6b5928434a756fc2bece31bf56b3b36c2c02b2e30 over 1 changed frames"`;
 
+exports[`horizon on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "70",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#f4ecd0",
+    "data-palette-stops": "#0e2a47 #2d6e8e #8fc9b9",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`horizon on color 1`] = `"9a935c7dc716e09ef797adbca6581dee1a35e9e419735fb9b4f5c48dc7226f8b over 1 changed frames"`;
+
 exports[`horizon on dark > markup 1`] = `
 {
   "backdropData": {},
@@ -910,6 +1075,61 @@ exports[`mote on backlit > markup 1`] = `
 `;
 
 exports[`mote on backlit 1`] = `"ae035132d1c680be60703ce81bc146738a985fac0e1dd9a718882dc3bc8adadb over 439 changed frames"`;
+
+exports[`mote on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "55",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffd98a",
+    "data-palette-stops": "#5a2e00 #c46a00 #ffa53a",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`mote on color 1`] = `"10f48cb46f1129d4df05b5e86feb4187a7e0aa04895f3fa1e5b3ea1272f99f10 over 439 changed frames"`;
 
 exports[`mote on dark > markup 1`] = `
 {
@@ -1195,6 +1415,61 @@ exports[`peaks on backlit > markup 1`] = `
 
 exports[`peaks on backlit 1`] = `"d7a9dffe90cc565215cbfdc42af989039a709f97bf8959fbc10fd59a0a3b1f26 over 1 changed frames"`;
 
+exports[`peaks on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "70",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffb36b",
+    "data-palette-stops": "#2b1055 #7a2a8c #e2577a",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`peaks on color 1`] = `"4083df07b3c3af64090b9eca72e3888fd6e3dc3d3a6f0498e7345a4c2ca577c8 over 1 changed frames"`;
+
 exports[`peaks on dark > markup 1`] = `
 {
   "backdropData": {},
@@ -1478,6 +1753,61 @@ exports[`pinbed on backlit > markup 1`] = `
 `;
 
 exports[`pinbed on backlit 1`] = `"96ffabd672b752ff73569a3e835e5f91c5a4122ee5ad655d96f5c57383d9dca9 over 374 changed frames"`;
+
+exports[`pinbed on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "40",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffd23f",
+    "data-palette-stops": "#3a0b52 #a3166b #f2542d",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`pinbed on color 1`] = `"ac7226175102cbdf0ef9fe25c79c6c245fb051cf4bcb905d30075367b52572d0 over 344 changed frames"`;
 
 exports[`pinbed on dark > markup 1`] = `
 {
@@ -1763,6 +2093,61 @@ exports[`planet on backlit > markup 1`] = `
 
 exports[`planet on backlit 1`] = `"678569dbf0b878bd524d60426f75c6c1e4f36df0f20f283350314b8a5129e136 over 500 changed frames"`;
 
+exports[`planet on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "70",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffffff",
+    "data-palette-stops": "#2050d0 #40e0a0 #b0ffd0 #e8fff0",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`planet on color 1`] = `"fc19fff24663e2d9043632b444f1779cc45f375839aef403d61d9aa7c0291421 over 500 changed frames"`;
+
 exports[`planet on dark > markup 1`] = `
 {
   "backdropData": {},
@@ -2047,6 +2432,61 @@ exports[`pond on backlit > markup 1`] = `
 
 exports[`pond on backlit 1`] = `"6ffa201ae47e359d8e6777b3aa30eda0825420e45b181a2382352ce0034a46ac over 501 changed frames"`;
 
+exports[`pond on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "50",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#bff6ff",
+    "data-palette-stops": "#06204a #0a5fa8 #1fb5d6",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`pond on color 1`] = `"869283885a9a00c1b2013ab91d25f0f014546dd276b00a0c46c05d23f1e1804d over 501 changed frames"`;
+
 exports[`pond on dark > markup 1`] = `
 {
   "backdropData": {},
@@ -2272,6 +2712,342 @@ exports[`pond on panel > markup 1`] = `
 
 exports[`pond on panel 1`] = `"5329715325be565781f29d98d641c02fdd4d8fddbf6934c3c37e671cf47792ee over 418 changed frames"`;
 
+exports[`prism on backlit > markup 1`] = `
+{
+  "backdropData": {
+    "data-vignette": "",
+  },
+  "backdropStyle": {
+    "--backdrop-display-screen": "#f89b03",
+    "--backdrop-display-vignette": "radial-gradient(farthest-corner, transparent 33%, rgb(107 0 0 / 0.173))",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "55",
+    "data-ghost-fall": "76",
+    "data-ghost-rise": "86",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#f89b03",
+    "data-palette-dither": "",
+    "data-palette-ink": "#3c070d",
+    "data-palette-levels": "4",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`prism on backlit 1`] = `"4b8c67ec4b622043ea90d2e7a89959f736d87c87920bbe9c02506fc3a3b71561 over 501 changed frames"`;
+
+exports[`prism on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "55",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`prism on color 1`] = `"278d07474cdc8c7610af37096e0254605b6e72cb9c0899ee80af35f41ecbb20e over 501 changed frames"`;
+
+exports[`prism on dark > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {},
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "2",
+    "data-ghost": "55",
+    "data-height": "160",
+    "data-noise": "6",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#141414",
+    "data-palette-ink": "#6e6e7a",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 2px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 2px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: -1px -1px -1px -1px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: -1px -1px -1px -1px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`prism on dark 1`] = `"b887ff7b309bd36fe0cbedcdc8cea853a761f30084baba963a71f56eb370ea1c over 501 changed frames"`;
+
+exports[`prism on graded > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#04070a",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "2",
+    "data-ghost": "55",
+    "data-ghost-fall": "65",
+    "data-ghost-rise": "40",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#04070a",
+    "data-palette-ink": "#f2fdff",
+    "data-palette-levels": "5",
+    "data-palette-stops": "#0a3346 #11a6d8 #7fe6ff",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 2px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 2px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: -1px -1px -1px -1px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: -1px -1px -1px -1px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`prism on graded 1`] = `"d421f18bad9b5a5dc1da4f5e3064431f61c448b1dfcd766224c597a972f89088 over 501 changed frames"`;
+
+exports[`prism on light > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {},
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "2",
+    "data-ghost": "55",
+    "data-height": "160",
+    "data-noise": "6",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#f4f4f2",
+    "data-palette-ink": "#8a8a99",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 2px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 2px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: -1px -1px -1px -1px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: -1px -1px -1px -1px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`prism on light 1`] = `"d013ae927ce74b621f497a6747e46f83a279240a17628594cc18c367f544649d over 501 changed frames"`;
+
+exports[`prism on panel > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-grid": "#0000000a",
+    "--backdrop-display-screen": "#889d58",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "2",
+    "data-ghost": "55",
+    "data-ghost-fall": "30",
+    "data-ghost-rise": "45",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#889d58",
+    "data-palette-ink": "#263c2b",
+    "data-palette-levels": "4",
+    "data-scale": "7",
+    "data-shadow": "25",
+    "data-shadow-x": "4",
+    "data-shadow-y": "4",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 2px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 2px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: -1px -1px -1px -1px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 1px, transparent 0 calc(1px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: -1px -1px -1px -1px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+    ":host {",
+    "isolation: isolate;",
+    "}",
+    ".echo {",
+    "inset: 0 auto auto 0;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "translate: 4px 4px;",
+    "z-index: 1;",
+    "}",
+  ],
+}
+`;
+
+exports[`prism on panel 1`] = `"0922907a6cef22ec00d88dda7c8cbf889c8f60aa9e7670bd2019717ee4a6d61d over 501 changed frames"`;
+
 exports[`shimmer on backlit > markup 1`] = `
 {
   "backdropData": {
@@ -2330,6 +3106,61 @@ exports[`shimmer on backlit > markup 1`] = `
 `;
 
 exports[`shimmer on backlit 1`] = `"f603ae2311479eaf3d7d23a7075ecbc1b13606a406f5d3a1016105c852f21700 over 220 changed frames"`;
+
+exports[`shimmer on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "70",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ff9ae0",
+    "data-palette-stops": "#6b2cff #c43cff #ff4fc0",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`shimmer on color 1`] = `"19c3850eb0bcef1dfa54d121ed7850def133b4825cccaaa6a562dcb119eb960b over 197 changed frames"`;
 
 exports[`shimmer on dark > markup 1`] = `
 {
@@ -2615,6 +3446,61 @@ exports[`silt on backlit > markup 1`] = `
 
 exports[`silt on backlit 1`] = `"c35ae5752c7eba7d28f816350fc36d0cef6a3168b085a5fc8f0d325245b95fa5 over 401 changed frames"`;
 
+exports[`silt on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "55",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#fff1c7",
+    "data-palette-stops": "#4a2c12 #9c6430 #dcae62",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`silt on color 1`] = `"4406a4cfc7b9e07a16be0cce56ef55a025a81690104b043bda7737ee0c8ed667 over 332 changed frames"`;
+
 exports[`silt on dark > markup 1`] = `
 {
   "backdropData": {},
@@ -2898,6 +3784,61 @@ exports[`wax on backlit > markup 1`] = `
 `;
 
 exports[`wax on backlit 1`] = `"d3924a55e5b4e74ed7e3b3f7071dd6de5ccfc01ed0b76dfc75266014c70231f6 over 499 changed frames"`;
+
+exports[`wax on color > markup 1`] = `
+{
+  "backdropData": {},
+  "backdropStyle": {
+    "--backdrop-display-screen": "#000000",
+  },
+  "canvasData": {
+    "data-fit": "viewport",
+    "data-gap": "1",
+    "data-ghost": "75",
+    "data-ghost-fall": "55",
+    "data-ghost-rise": "35",
+    "data-height": "160",
+    "data-noise": "0",
+    "data-noise-scale": "30",
+    "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffd166",
+    "data-palette-stops": "#4a0418 #c2185b #ff6f3c",
+    "data-scale": "7",
+    "data-shape": "square",
+    "data-width": "160",
+  },
+  "canvasStyle": {
+    "--emulated-canvas-scale": "max(1px, round(up, max(100lvw, 100lvh) / 160, 1px) - 1px)",
+  },
+  "stylesheet": [
+    ":host {",
+    "--scale: var(--emulated-canvas-scale, 7px);",
+    "--stride: calc(var(--scale) + 1px);",
+    "display: inline-block;",
+    "line-height: 0;",
+    "overflow: clip;",
+    "position: relative;",
+    "}",
+    "canvas {",
+    "image-rendering: pixelated;",
+    "inline-size: calc(160 * var(--stride));",
+    "block-size: calc(160 * var(--stride));",
+    "margin: 0px -1px -1px 0px;",
+    "vertical-align: top;",
+    "}",
+    ":host::after {",
+    "background: repeating-linear-gradient(to right, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride)), repeating-linear-gradient(to bottom, var(--emulated-canvas-gap-color, Canvas) 0 0px, transparent 0 calc(0px + var(--scale)), var(--emulated-canvas-gap-color, Canvas) 0 var(--stride));",
+    "content: "";",
+    "inset: 0px -1px -1px 0px;",
+    "pointer-events: none;",
+    "position: absolute;",
+    "}",
+  ],
+}
+`;
+
+exports[`wax on color 1`] = `"cfa61d71e6b9546c5a353e17aeda3c219737aaab019e4a2468a74e79b252ee6f over 499 changed frames"`;
 
 exports[`wax on dark > markup 1`] = `
 {

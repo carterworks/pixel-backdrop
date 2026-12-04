@@ -314,6 +314,7 @@ const complete: BackdropDisplay = {
   look: {
     grid: "#0000000a",
     vignette: { clear: 33, edge: "#e6d3d3" },
+    color: false,
     stops: ["#2bd96b", "#e3f01c"],
     levels: 2,
     dither: true,
@@ -416,7 +417,6 @@ test.each(Object.entries(DISPLAYS))(
     const look = resolve({ display, tweaks: { shape: "subpixel" } });
 
     expect(look.hostStyle["--backdrop-display-screen"]).toBe("#000");
-    expect(look.data.paletteBase).toBe(display.base);
   },
 );
 
@@ -443,12 +443,71 @@ test("a plain display sets none of a display's attributes or properties, and sho
   expect(look.data).toMatchObject({ ghost: "55", noise: "12" });
 });
 
-test.each(Object.entries(DISPLAYS))(
-  "the canvas is in %s's palette",
-  (_, display) => {
-    const { paletteBase, paletteInk } = resolve({ display }).data;
+const paletted = Object.entries(
+  DISPLAYS as Record<string, BackdropDisplay>,
+).filter(([, display]) => display.look?.color !== true);
 
-    expect([paletteBase, paletteInk]).toEqual([display.base, display.ink]);
+test.each(paletted)("the canvas is in %s's palette", (_, display) => {
+  const { paletteBase, paletteInk } = resolve({ display }).data;
+
+  expect([paletteBase, paletteInk]).toEqual([display.base, display.ink]);
+});
+
+test("a color display shows the toy in its own colours, on its base", () => {
+  const look = resolve({
+    toy: tuned,
+    display: {
+      base: "#000000",
+      ink: "#ffffff",
+      look: {
+        color: true,
+        stops: ["#ff0000"],
+        levels: 4,
+        dither: true,
+        gap: 1,
+        ghostRise: 30,
+        ghostFall: 50,
+      },
+    },
+  });
+
+  for (const key of [
+    "paletteBase",
+    "paletteInk",
+    "paletteStops",
+    "paletteLevels",
+    "paletteDither",
+    "paletteInvert",
+  ]) {
+    expect(look.data[key]).toBeUndefined();
+  }
+  expect(look.hostStyle["--backdrop-display-screen"]).toBe("#000000");
+  expect(look.data).toMatchObject({ ghostRise: "30", ghostFall: "50" });
+});
+
+test("a color display runs a toy that names its colours through them, faintest to brightest, from its base", () => {
+  const colors = ["#102040", "#2080ff", "#c0f0ff"];
+  const display = DISPLAYS.color as BackdropDisplay;
+  const look = resolve({ toy: { ...tuned, colors }, display });
+
+  expect(look.data).toMatchObject({
+    paletteBase: display.base,
+    paletteStops: "#102040 #2080ff",
+    paletteInk: "#c0f0ff",
+  });
+  for (const key of ["paletteLevels", "paletteDither", "paletteInvert"]) {
+    expect(look.data[key]).toBeUndefined();
+  }
+});
+
+test.each(paletted)(
+  "%s's palette ignores a toy's own colours",
+  (_, display) => {
+    const toy = { ...tuned, colors: ["#ff0000", "#00ff00"] };
+
+    expect(resolve({ toy, display }).data).toEqual(
+      resolve({ toy: tuned, display }).data,
+    );
   },
 );
 

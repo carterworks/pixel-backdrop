@@ -52,5 +52,15 @@
       "ghostRise": 40,
       "ghostFall": 65
     }
+  },
+  "color": {
+    "base": "#000000",
+    "ink": "#ffffff",
+    "look": {
+      "color": true,
+      "gap": 1,
+      "ghostRise": 35,
+      "ghostFall": 55
+    }
   }
 }

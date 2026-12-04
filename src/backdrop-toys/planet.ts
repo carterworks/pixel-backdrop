@@ -69,6 +69,7 @@ const MAX_CATCH_UP_MS = 100;
 export const planet: Toy = {
   id: "planet",
   label: "Planet",
+  colors: ["#2050d0", "#40e0a0", "#b0ffd0", "#e8fff0", "#ffffff"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

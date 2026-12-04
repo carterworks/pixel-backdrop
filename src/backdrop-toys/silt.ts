@@ -66,6 +66,7 @@ export const silt: Toy = {
   id: "silt",
   label: "Silt",
   look: { ghost: 55, noise: 12 },
+  colors: ["#4a2c12", "#9c6430", "#dcae62", "#fff1c7"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

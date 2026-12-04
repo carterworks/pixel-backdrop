@@ -77,6 +77,7 @@ export const wax: Toy = {
   id: "wax",
   label: "Lamp Wax",
   look: { ghost: 75, noise: 8 },
+  colors: ["#4a0418", "#c2185b", "#ff6f3c", "#ffd166"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

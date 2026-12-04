@@ -16,9 +16,16 @@ export type DisplayLook = {
    * falling to `edge` there.
    */
   vignette?: { clear: number; edge: string };
+  /**
+   * Shows each toy in the colours it draws, a full-colour panel, rather than
+   * recoloured from the base to the ink, so stops, levels and dither do
+   * nothing. The base is still the screen behind it.
+   */
+  color?: boolean;
   /** Colours spaced evenly between the base and the ink, which the scale runs through. */
   stops?: string[];
-  levels: number;
+  /** Shades the scale snaps to; without it, every shade between. */
+  levels?: number;
   /** Mixes neighbouring levels in an ordered pattern, so shades between them still show. */
   dither?: boolean;
   gap: number;

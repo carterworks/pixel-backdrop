@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>pixel-backdrop · subpixel colour</title>
+    <title>pixel-backdrop · subpixel color</title>
     <meta
       name="description"
-      content="Full colour on an emulated LCD: every pixel split into red, green and blue stripes."
+      content="Full color on an emulated LCD: every pixel split into red, green and blue stripes."
     />
     <link rel="stylesheet" href="demo.css" />
     <style>
@@ -90,10 +90,10 @@
     </div>
 
     <main id="card">
-      <h1>Subpixel colour</h1>
+      <h1>Subpixel color</h1>
       <p>
         No palette: each pixel is lit as three stripes, red, green and blue, on
-        a black matrix. Zoom out and they mix back into the colour they split.
+        a black matrix. Zoom out and they mix back into the color they split.
       </p>
       <label>Scene <select id="scene"></select></label>
       <label
@@ -141,6 +141,7 @@
 
     <script type="module">
       import "./dist/emulated-canvas/element.js";
+      import { prism } from "./dist/backdrop-toys/prism.js";
       import { frameMeter, settingsToggle } from "./demo.js";
 
       const $ = (id) => document.getElementById(id);
@@ -250,7 +251,9 @@
       };
 
       const scene = $("scene");
-      scene.append(...Object.keys(SCENES).map((name) => new Option(name)));
+      scene.append(
+        ...[...Object.keys(SCENES), "Prism"].map((name) => new Option(name)),
+      );
 
       const zoom = $("zoom");
       const setZoom = (cell) => {
@@ -264,13 +267,19 @@
       setZoom(Number(zoom.value));
 
       $("shape").onchange = (event) => (screen.dataset.shape = event.target.value);
-      scene.onchange = () => screen.transition();
+      // The Prism scene is the backdrop toy itself, which draws and listens on its own.
+      let stopToy;
+      scene.onchange = () => {
+        screen.transition();
+        stopToy?.();
+        stopToy = scene.value === "Prism" ? prism.start(screen) : undefined;
+      };
 
       const still = matchMedia("(prefers-reduced-motion: reduce)");
       let driftFrom;
       const frame = (now) => {
         const t = still.matches ? 0 : now;
-        SCENES[scene.value](t);
+        if (stopToy === undefined) SCENES[scene.value](t);
         if ($("drift").checked && !still.matches) {
           if (driftFrom === undefined) {
             const [min, max] = [Number(zoom.min), Number(zoom.max)];

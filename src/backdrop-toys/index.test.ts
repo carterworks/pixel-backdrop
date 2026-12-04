@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { TOYS } from "./index.ts";
+import { prism } from "./prism.ts";
 
 const files = import.meta.glob<Record<string, unknown>>(
   [
@@ -29,4 +30,16 @@ test("every toy file is in TOYS, and every toy in TOYS has a file", () => {
     Object.values(files).flatMap(registered),
     "TOYS holds a toy from outside a toy file",
   ).toHaveLength(TOYS.length);
+});
+
+test.each(TOYS.filter((toy) => toy !== prism))(
+  "$label, drawn in white, names hex colours to show in on a full-colour display",
+  ({ colors }) => {
+    expect(colors?.length).toBeGreaterThan(0);
+    for (const color of colors ?? []) expect(color).toMatch(/^#[0-9a-f]{6}$/);
+  },
+);
+
+test("Prism draws its own colours, so it names none", () => {
+  expect(prism.colors).toBeUndefined();
 });

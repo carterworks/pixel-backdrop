@@ -30,8 +30,9 @@ import { TOYS } from "../backdrop-toys/index.ts";
  * the gap overlay, the echo's offset, the vignette), and
  * stylesheets such as pixel-backdrop.css, which turn the backdrop's
  * properties into the screen colour, gap colour and vignette. Every look
- * recolours, so a frame presented without a pass, by `drawImage`, never runs
- * here; the element's and presenter's tests cover it.
+ * runs a pass, a palette or a colour panel's ghost, so a frame presented
+ * without one, by `drawImage`, never runs here; the element's and
+ * presenter's tests cover it.
  * After an intended change, update with `vitest run -u` and review the entries
  * that moved.
  */

@@ -4,7 +4,11 @@ import { TOYS } from "../backdrop-toys/index.ts";
 import type { Toy } from "../backdrop-toys/toy.ts";
 import type { BackdropDisplay } from "./display.ts";
 import { relayPointer } from "./pointer-relay.ts";
-import { readDefaults, type BackdropKnobs, type KnobDefaults } from "./knobs.ts";
+import {
+  readDefaults,
+  type BackdropKnobs,
+  type KnobDefaults,
+} from "./knobs.ts";
 import { resolveKnobs, resolveLook } from "./look.ts";
 
 export type { BackdropDisplay, DisplayLook } from "./display.ts";
@@ -198,14 +202,15 @@ export class PixelBackdrop extends HTMLElement {
    * not the last look, also repairs what anything else changed.
    *
    * The ghost would otherwise cross-fade the old palette through grey while
-   * the page colour changes at once, so a change of palette starts the passes
-   * afresh.
+   * the page colour changes at once, so a change of unlit colour starts the
+   * passes afresh. A new ink on the same screen, as a toy switch on a
+   * full-colour display brings, keeps its dissolve.
    */
   #apply() {
     const canvas = this.#canvas;
     if (canvas === undefined) return;
     const look = resolveLook({ ...this.#state(), columns: canvas.width });
-    const { paletteBase, paletteInk } = canvas.dataset;
+    const { paletteBase } = canvas.dataset;
     for (const [key, value] of Object.entries(look.data)) {
       if (canvas.dataset[key] === value) continue;
       if (value === undefined) delete canvas.dataset[key];
@@ -216,10 +221,8 @@ export class PixelBackdrop extends HTMLElement {
     for (const [name, on] of Object.entries(look.hostFlags)) {
       this.toggleAttribute(name, on);
     }
-    const repainted =
-      paletteBase !== look.data.paletteBase ||
-      paletteInk !== look.data.paletteInk;
-    if (paletteBase !== undefined && repainted) canvas.reset();
+    const unlit = look.data.paletteBase ?? resolveKnobs(this.#state()).base;
+    if (paletteBase !== undefined && paletteBase !== unlit) canvas.reset();
   }
 
   #onMotionChange = () => {
