@@ -64,6 +64,7 @@ export const pinbed: Toy = {
   id: "pinbed",
   label: "Pinbed",
   look: { ghost: 40, noise: 8 },
+  colors: ["#3a0b52", "#a3166b", "#f2542d", "#ffd23f"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

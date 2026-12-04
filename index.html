@@ -151,17 +151,19 @@
       };
       play(toy.value);
 
-      const dress = ({ base, ink, look }) => {
-        const palette = !look?.color;
+      const dress = ({ base, ink, look }, { colors }) => {
+        const scale = !look?.color
+          ? { ink, ...look }
+          : colors && { ink: colors.at(-1), stops: colors.slice(0, -1) };
         const data = {
           shadow: look?.shadow?.opacity,
           shadowX: look?.shadow?.x,
           shadowY: look?.shadow?.y,
-          paletteBase: palette ? base : undefined,
-          paletteInk: palette ? ink : undefined,
-          paletteStops: palette ? look?.stops?.join(" ") : undefined,
-          paletteLevels: palette ? look?.levels : undefined,
-          paletteDither: palette && look?.dither ? "" : undefined,
+          paletteBase: scale && base,
+          paletteInk: scale?.ink,
+          paletteStops: scale?.stops?.join(" ") || undefined,
+          paletteLevels: scale?.levels,
+          paletteDither: scale?.dither ? "" : undefined,
           ghostRise: look?.ghostRise,
           ghostFall: look?.ghostFall,
         };
@@ -178,13 +180,14 @@
         document.documentElement.style.setProperty("--base", base);
         document.documentElement.style.setProperty("--ink", ink);
         backdrop.display = DISPLAYS[name];
-        dress(DISPLAYS[name]);
+        dress(DISPLAYS[name], TOYS.find(({ id }) => id === toy.value));
       };
       show(display.value);
 
       toy.onchange = () => {
         backdrop.setToy(toy.value);
         play(toy.value);
+        show(display.value);
       };
       display.onchange = () => show(display.value);
       shape.onchange = () => {

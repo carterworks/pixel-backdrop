@@ -87,6 +87,7 @@ export const mote: Toy = {
   id: "mote",
   label: "Mote",
   look: { ghost: 55, noise: 10 },
+  colors: ["#5a2e00", "#c46a00", "#ffa53a", "#ffd98a"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

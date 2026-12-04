@@ -56,6 +56,7 @@ export const culture: Toy = {
   id: "culture",
   label: "Culture",
   look: { ghost: 70, noise: 0 },
+  colors: ["#0a3d4a", "#0f8a6a", "#2fe08a", "#c6ff4a"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};

@@ -75,6 +75,9 @@ exports[`crags on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#f4c38a",
+    "data-palette-stops": "#2a1a12 #7a3e1d #c8743a",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -109,7 +112,7 @@ exports[`crags on color > markup 1`] = `
 }
 `;
 
-exports[`crags on color 1`] = `"cd124ba06de64d59ee0e6be0dd2d15e2879d9f6e8892cd2267a0b1ffc93ea502 over 1 changed frames"`;
+exports[`crags on color 1`] = `"17d1f28bb8e5f20f0db7737964e2813ca985dd75bbdd75bfa746518211ee9c32 over 1 changed frames"`;
 
 exports[`crags on dark > markup 1`] = `
 {
@@ -411,6 +414,9 @@ exports[`culture on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#c6ff4a",
+    "data-palette-stops": "#0a3d4a #0f8a6a #2fe08a",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -445,7 +451,7 @@ exports[`culture on color > markup 1`] = `
 }
 `;
 
-exports[`culture on color 1`] = `"d8a7093c055ff9514fd414245eaa905a0813223442d676c29838a4f1ced5b121 over 500 changed frames"`;
+exports[`culture on color 1`] = `"44e147502536fd30813d856962c0bbd7276c7d7c2b6e3b4d8e845a6415bf3f05 over 500 changed frames"`;
 
 exports[`culture on dark > markup 1`] = `
 {
@@ -747,6 +753,9 @@ exports[`horizon on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#f4ecd0",
+    "data-palette-stops": "#0e2a47 #2d6e8e #8fc9b9",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -781,7 +790,7 @@ exports[`horizon on color > markup 1`] = `
 }
 `;
 
-exports[`horizon on color 1`] = `"f9cb3ec770f9ec92c243d794e6cfa436e2ed5cb950fb8cd6700f2e46b0854dd5 over 1 changed frames"`;
+exports[`horizon on color 1`] = `"9a935c7dc716e09ef797adbca6581dee1a35e9e419735fb9b4f5c48dc7226f8b over 1 changed frames"`;
 
 exports[`horizon on dark > markup 1`] = `
 {
@@ -1083,6 +1092,9 @@ exports[`mote on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffd98a",
+    "data-palette-stops": "#5a2e00 #c46a00 #ffa53a",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -1117,7 +1129,7 @@ exports[`mote on color > markup 1`] = `
 }
 `;
 
-exports[`mote on color 1`] = `"f93282af229d7f097f9144d0beafd6c4a7a75321b4b05f19f81b9286831f411b over 439 changed frames"`;
+exports[`mote on color 1`] = `"10f48cb46f1129d4df05b5e86feb4187a7e0aa04895f3fa1e5b3ea1272f99f10 over 439 changed frames"`;
 
 exports[`mote on dark > markup 1`] = `
 {
@@ -1419,6 +1431,9 @@ exports[`peaks on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffb36b",
+    "data-palette-stops": "#2b1055 #7a2a8c #e2577a",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -1453,7 +1468,7 @@ exports[`peaks on color > markup 1`] = `
 }
 `;
 
-exports[`peaks on color 1`] = `"39fc641c679b785a0cf99f37a29cd6a54ae87d4eb79b0fb07abde99987e5f146 over 1 changed frames"`;
+exports[`peaks on color 1`] = `"4083df07b3c3af64090b9eca72e3888fd6e3dc3d3a6f0498e7345a4c2ca577c8 over 1 changed frames"`;
 
 exports[`peaks on dark > markup 1`] = `
 {
@@ -1755,6 +1770,9 @@ exports[`pinbed on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffd23f",
+    "data-palette-stops": "#3a0b52 #a3166b #f2542d",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -1789,7 +1807,7 @@ exports[`pinbed on color > markup 1`] = `
 }
 `;
 
-exports[`pinbed on color 1`] = `"c34a25da175ace0f21d47097c710c8d37984375cbf964e1b39f78a9c8a12218c over 344 changed frames"`;
+exports[`pinbed on color 1`] = `"ac7226175102cbdf0ef9fe25c79c6c245fb051cf4bcb905d30075367b52572d0 over 344 changed frames"`;
 
 exports[`pinbed on dark > markup 1`] = `
 {
@@ -2091,6 +2109,9 @@ exports[`planet on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffffff",
+    "data-palette-stops": "#2050d0 #40e0a0 #b0ffd0 #e8fff0",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -2125,7 +2146,7 @@ exports[`planet on color > markup 1`] = `
 }
 `;
 
-exports[`planet on color 1`] = `"056bf72da6a6b22294d94f756a24768ad3a72c15e1545496becba8c4e70885a9 over 500 changed frames"`;
+exports[`planet on color 1`] = `"fc19fff24663e2d9043632b444f1779cc45f375839aef403d61d9aa7c0291421 over 500 changed frames"`;
 
 exports[`planet on dark > markup 1`] = `
 {
@@ -2427,6 +2448,9 @@ exports[`pond on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#bff6ff",
+    "data-palette-stops": "#06204a #0a5fa8 #1fb5d6",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -2461,7 +2485,7 @@ exports[`pond on color > markup 1`] = `
 }
 `;
 
-exports[`pond on color 1`] = `"787fa17129728bd685cdaeff3ff00ce141a06f914c18ac03ccaba2017f773cfe over 501 changed frames"`;
+exports[`pond on color 1`] = `"869283885a9a00c1b2013ab91d25f0f014546dd276b00a0c46c05d23f1e1804d over 501 changed frames"`;
 
 exports[`pond on dark > markup 1`] = `
 {
@@ -3099,6 +3123,9 @@ exports[`shimmer on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ff9ae0",
+    "data-palette-stops": "#6b2cff #c43cff #ff4fc0",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -3133,7 +3160,7 @@ exports[`shimmer on color > markup 1`] = `
 }
 `;
 
-exports[`shimmer on color 1`] = `"186aae6c1bf5bc03ade35fb2a4432eb67e1c6a98ee95e53d461381541fab0c32 over 195 changed frames"`;
+exports[`shimmer on color 1`] = `"19c3850eb0bcef1dfa54d121ed7850def133b4825cccaaa6a562dcb119eb960b over 197 changed frames"`;
 
 exports[`shimmer on dark > markup 1`] = `
 {
@@ -3435,6 +3462,9 @@ exports[`silt on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#fff1c7",
+    "data-palette-stops": "#4a2c12 #9c6430 #dcae62",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -3469,7 +3499,7 @@ exports[`silt on color > markup 1`] = `
 }
 `;
 
-exports[`silt on color 1`] = `"66742a4ff88e6c8b462e15085d74fa764eda3ace23f2b28e2e8057509cd96cb5 over 333 changed frames"`;
+exports[`silt on color 1`] = `"4406a4cfc7b9e07a16be0cce56ef55a025a81690104b043bda7737ee0c8ed667 over 332 changed frames"`;
 
 exports[`silt on dark > markup 1`] = `
 {
@@ -3771,6 +3801,9 @@ exports[`wax on color > markup 1`] = `
     "data-noise": "0",
     "data-noise-scale": "30",
     "data-noise-speed": "5",
+    "data-palette-base": "#000000",
+    "data-palette-ink": "#ffd166",
+    "data-palette-stops": "#4a0418 #c2185b #ff6f3c",
     "data-scale": "7",
     "data-shape": "square",
     "data-width": "160",
@@ -3805,7 +3838,7 @@ exports[`wax on color > markup 1`] = `
 }
 `;
 
-exports[`wax on color 1`] = `"73dd12e474f8ddae7509f9e993ea28e42b1aaee8e0543f2d876d2ad8343611f0 over 499 changed frames"`;
+exports[`wax on color 1`] = `"cfa61d71e6b9546c5a353e17aeda3c219737aaab019e4a2468a74e79b252ee6f over 499 changed frames"`;
 
 exports[`wax on dark > markup 1`] = `
 {

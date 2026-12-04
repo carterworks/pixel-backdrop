@@ -18,10 +18,11 @@ type Scene = (
  * A still scene on the bottom of the visible cells. Each start picks a new
  * one, which a resize redraws unchanged.
  */
-function still(id: string, label: string, scene: Scene): Toy {
+function still(id: string, label: string, colors: string[], scene: Scene): Toy {
   return {
     id,
     label,
+    colors,
     start(canvas) {
       const context = canvas.getContext("2d");
       const seed = Math.floor(Math.random() * 2 ** 32);
@@ -51,10 +52,21 @@ function still(id: string, label: string, scene: Scene): Toy {
 }
 
 /** The link previews' ranges. */
-export const peaks = still("peaks", "Peaks", (seed, ...size) =>
-  landscape(seed, PEAKS, ...size),
+export const peaks = still(
+  "peaks",
+  "Peaks",
+  ["#2b1055", "#7a2a8c", "#e2577a", "#ffb36b"],
+  (seed, ...size) => landscape(seed, PEAKS, ...size),
 );
-export const horizon = still("horizon", "Horizon", (seed, ...size) =>
-  landscape(seed, HORIZON, ...size),
+export const horizon = still(
+  "horizon",
+  "Horizon",
+  ["#0e2a47", "#2d6e8e", "#8fc9b9", "#f4ecd0"],
+  (seed, ...size) => landscape(seed, HORIZON, ...size),
 );
-export const crags = still("crags", "Crags", cragsScene);
+export const crags = still(
+  "crags",
+  "Crags",
+  ["#2a1a12", "#7a3e1d", "#c8743a", "#f4c38a"],
+  cragsScene,
+);

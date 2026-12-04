@@ -22,6 +22,7 @@ type Ripple = Point & { born?: number };
 export const shimmer: Toy = {
   id: "shimmer",
   label: "Shimmer",
+  colors: ["#6b2cff", "#c43cff", "#ff4fc0", "#ff9ae0"],
   start(canvas) {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};
