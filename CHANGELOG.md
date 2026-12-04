@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/carterworks/pixel-backdrop/compare/v0.1.1...v0.2.0) (2026-12-04)
+
+
+### Features
+
+* add a full-color display, Prism, and colors for every toy on it ([#8](https://github.com/carterworks/pixel-backdrop/issues/8)) ([6a19150](https://github.com/carterworks/pixel-backdrop/commit/6a19150e1299d334c24b67837cdaea5913d567c7))
+* show real colour on the emulated LCD through RGB subpixels ([#6](https://github.com/carterworks/pixel-backdrop/issues/6)) ([4555305](https://github.com/carterworks/pixel-backdrop/commit/4555305663dae97ce1cd7ee8a23457d9f192412c))
+
 ## [0.1.1](https://github.com/carterworks/pixel-backdrop/compare/v0.1.0...v0.1.1) (2026-11-18)
 
 
