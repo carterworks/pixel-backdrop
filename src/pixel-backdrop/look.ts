@@ -67,6 +67,19 @@ const negative = (toy: Toy, base: string, ink: string) => {
   return from !== undefined && to !== undefined && to < from;
 };
 
+/**
+ * What the palette runs a toy through up from the base: the display's, or on
+ * a full-colour display the toy's own colours. Without one, the toy shows in
+ * the colours it draws.
+ */
+type PaletteScale = {
+  ink: string;
+  stops?: readonly string[];
+  levels?: number;
+  dither?: boolean;
+  invert?: boolean;
+};
+
 const text = (value?: number) =>
   value === undefined ? undefined : String(value);
 
@@ -75,7 +88,20 @@ export function resolveLook(input: LookInput): ResolvedLook {
   const { tweaks, display, columns } = input;
   const look = display.look;
   const { base, ink } = knobs;
-  const palette = look?.color !== true;
+  const scale: PaletteScale | undefined = !look?.color
+    ? {
+        ink,
+        stops: look?.stops,
+        levels: look?.levels,
+        dither: look?.dither,
+        invert: negative(input.toy, base, ink),
+      }
+    : input.toy.colors?.length
+      ? {
+          ink: input.toy.colors.at(-1)!,
+          stops: input.toy.colors.slice(0, -1),
+        }
+      : undefined;
   // A tweaked ghost sets both responses itself.
   const ghostOf = Object.hasOwn(tweaks, "ghost") ? undefined : look;
   return {
@@ -92,12 +118,12 @@ export function resolveLook(input: LookInput): ResolvedLook {
       shadow: text(look?.shadow?.opacity),
       shadowX: text(look?.shadow?.x),
       shadowY: text(look?.shadow?.y),
-      paletteBase: palette ? base : undefined,
-      paletteInk: palette ? ink : undefined,
-      paletteStops: palette ? look?.stops?.join(" ") : undefined,
-      paletteLevels: palette ? text(look?.levels) : undefined,
-      paletteDither: palette && look?.dither ? "" : undefined,
-      paletteInvert: palette && negative(input.toy, base, ink) ? "" : undefined,
+      paletteBase: scale && base,
+      paletteInk: scale?.ink,
+      paletteStops: scale?.stops?.join(" ") || undefined,
+      paletteLevels: text(scale?.levels),
+      paletteDither: scale?.dither ? "" : undefined,
+      paletteInvert: scale?.invert ? "" : undefined,
     },
     canvasStyle: {
       "--emulated-canvas-scale": knobs.autoFit

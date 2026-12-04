@@ -345,6 +345,30 @@ test("the canvas is coloured in the display's palette, and a new palette restart
   expect(reset).toHaveBeenCalledTimes(1);
 });
 
+test("on a full-colour display, a toy switch keeps its dissolve, though each toy brings its own ink, as the screen stays its colour", () => {
+  const reset = vi.spyOn(EmulatedCanvas.prototype, "reset");
+  const transition = vi.spyOn(EmulatedCanvas.prototype, "transition");
+  const backdrop = mount(DISPLAYS.color);
+  const canvas = canvasOf(backdrop);
+  canvas.present();
+
+  backdrop.play({ ...unlisted, colors: ["#ff0000", "#00ff00"] });
+  expect(canvas.dataset.paletteInk).toBe("#00ff00");
+  backdrop.play({ ...unlisted, id: "own", colors: ["#0000ff"] });
+  expect(canvas.dataset.paletteInk).toBe("#0000ff");
+  backdrop.play({ ...unlisted, id: "drawn" });
+  expect(canvas.dataset.paletteInk).toBeUndefined();
+
+  expect(transition).toHaveBeenCalledTimes(3);
+  expect(reset).not.toHaveBeenCalled();
+
+  backdrop.display = DISPLAYS.dark;
+  expect(reset).not.toHaveBeenCalled();
+  backdrop.play({ ...unlisted, id: "after", colors: ["#ff0000"] });
+  backdrop.display = DISPLAYS.color;
+  expect(reset).toHaveBeenCalledTimes(1);
+});
+
 test("without a display set, the canvas is black on white", () => {
   expect(canvasOf(mount()).dataset).toMatchObject({
     paletteBase: "#ffffff",
@@ -590,7 +614,10 @@ test("reset writes each attribute it changes once", async () => {
 
 test("no stylesheet that could style the backdrop blends, as a blend over a changing canvas is re-blended on every present", () => {
   const src = join(import.meta.dirname, "../..");
-  const sheets = globSync("**/*.css", { cwd: src, exclude: ["node_modules/**"] });
+  const sheets = globSync("**/*.css", {
+    cwd: src,
+    exclude: ["node_modules/**"],
+  });
   const blending = sheets.filter((file) =>
     readFileSync(join(src, file), "utf8")
       .replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "")

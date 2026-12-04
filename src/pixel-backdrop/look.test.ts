@@ -485,6 +485,32 @@ test("a color display shows the toy in its own colours, on its base", () => {
   expect(look.data).toMatchObject({ ghostRise: "30", ghostFall: "50" });
 });
 
+test("a color display runs a toy that names its colours through them, faintest to brightest, from its base", () => {
+  const colors = ["#102040", "#2080ff", "#c0f0ff"];
+  const display = DISPLAYS.color as BackdropDisplay;
+  const look = resolve({ toy: { ...tuned, colors }, display });
+
+  expect(look.data).toMatchObject({
+    paletteBase: display.base,
+    paletteStops: "#102040 #2080ff",
+    paletteInk: "#c0f0ff",
+  });
+  for (const key of ["paletteLevels", "paletteDither", "paletteInvert"]) {
+    expect(look.data[key]).toBeUndefined();
+  }
+});
+
+test.each(paletted)(
+  "%s's palette ignores a toy's own colours",
+  (_, display) => {
+    const toy = { ...tuned, colors: ["#ff0000", "#00ff00"] };
+
+    expect(resolve({ toy, display }).data).toEqual(
+      resolve({ toy: tuned, display }).data,
+    );
+  },
+);
+
 test("the noise's feature size reaches the canvas in its own pixels, scaled from the tuned width", () => {
   expect(resolve({ tweaks: { noiseScale: 15 } }).data.noiseScale).toBe("30");
   expect(resolve({ columns: 80 }).data.noiseScale).toBe("15");
