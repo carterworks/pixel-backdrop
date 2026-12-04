@@ -124,7 +124,7 @@
     <script type="module">
       import { TOYS } from "./dist/backdrop-toys/index.js";
       import { SHAPES } from "./dist/emulated-canvas/element.js";
-      import { frameMeter, settingsToggle } from "./demo.js";
+      import { frameMeter, settingsToggle, urlSettings } from "./demo.js";
       import DISPLAYS from "./displays.json" with { type: "json" };
 
       const backdrop = document.querySelector("pixel-backdrop");
@@ -142,6 +142,7 @@
       fill(toy, TOYS.map(({ id, label }) => [id, label]));
       fill(display, Object.keys(DISPLAYS).map((name) => [name, name]));
       fill(shape, SHAPES.map((name) => [name, name]));
+      urlSettings([toy, display, shape]);
 
       let stopInline = () => {};
       const play = (id) => {
@@ -200,6 +201,9 @@
       frameMeter(document.querySelector(".fps"));
 
       await import("./dist/pixel-backdrop/element.js");
+      // Toys draw from their first animation frame, so a linked toy and shape take over before any shows.
+      backdrop.setToy(toy.value);
+      shape.onchange();
     </script>
   </body>
 </html>
