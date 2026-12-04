@@ -142,7 +142,7 @@
     <script type="module">
       import "./dist/emulated-canvas/element.js";
       import { prism } from "./dist/backdrop-toys/prism.js";
-      import { frameMeter, settingsToggle } from "./demo.js";
+      import { frameMeter, settingsToggle, urlSettings } from "./demo.js";
 
       const $ = (id) => document.getElementById(id);
       const screen = $("screen");
@@ -256,6 +256,7 @@
       );
 
       const zoom = $("zoom");
+      urlSettings([scene, zoom, $("drift"), $("shape")]);
       const setZoom = (cell) => {
         const scale = Math.round(cell * 10) / 10;
         screen.style.setProperty("--emulated-canvas-scale", `${scale}px`);
@@ -266,7 +267,8 @@
       zoom.oninput = () => setZoom(Number(zoom.value));
       setZoom(Number(zoom.value));
 
-      $("shape").onchange = (event) => (screen.dataset.shape = event.target.value);
+      $("shape").onchange = () => (screen.dataset.shape = $("shape").value);
+      $("shape").onchange();
       // The Prism scene is the backdrop toy itself, which draws and listens on its own.
       let stopToy;
       scene.onchange = () => {
@@ -274,6 +276,7 @@
         stopToy?.();
         stopToy = scene.value === "Prism" ? prism.start(screen) : undefined;
       };
+      scene.onchange();
 
       const still = matchMedia("(prefers-reduced-motion: reduce)");
       let driftFrom;
