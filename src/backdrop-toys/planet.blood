@@ -1,6 +1,5 @@
 namespace backdrop.toys
 
-// Land in 10° cells, from 90°N and 180°W.
 const LAND: [str; 18] = [
     "............###.....................",
     ".......#########..........###.......",
@@ -39,6 +38,7 @@ pub struct Planet {
     size: Size
     points: Vec<Dot> = []
     cities: Vec<Dot> = []
+    limb: Vec<u32> = []
     cx: f64 = 0.0
     cy: f64 = 0.0
     radius: f64 = 1.0
@@ -84,6 +84,14 @@ pub fn Planet.fit(mut p: Planet, v: Cells) -> u32 {
     p.cx = v.right - 0.46 * size
     p.cy = v.bottom + (0.42 - 0.88 * portrait) * size
     p.radius = 1.15 * size
+    p.limb.clear()
+    let turn = backdrop.PI
+    while turn < 2.0 * backdrop.PI {
+        if backdrop.nearest(turn * p.radius) % 2 == 0 {
+            if p.cell(p.cx + std.f64.cos(turn) * p.radius, p.cy + std.f64.sin(turn) * p.radius) is .Some(cell) { p.limb.push(cell.to_u32()) }
+        }
+        turn += 0.6 / p.radius
+    }
     WAKE
 }
 
@@ -102,11 +110,18 @@ priv fn Planet.project(p: Planet, dot: Dot, lift: f64, t: Turn) -> Dot {
     }
 }
 
-priv fn Planet.mark(p: Planet, x: f64, y: f64, level: f64, mut pixels: [u8]) {
-    let at_x = backdrop.nearest(x)
-    let at_y = backdrop.nearest(y)
-    if at_x < 0 || at_y < 0 || at_x >= p.size.columns() || at_y >= p.size.rows() { return }
-    plot(mut pixels, (at_y * p.size.columns() + at_x).to_u64(), level * 255.0)
+@inline @overflow(wrap) priv fn Planet.cell(p: Planet, x: f64, y: f64) -> Option<u64> {
+    let at_x = backdrop.round(x)
+    let at_y = backdrop.round(y)
+    if !(at_x >= 0.0 && at_y >= 0.0 && at_x < p.size.width.to_f64() && at_y < p.size.height.to_f64()) { return .None }
+    .Some(backdrop.whole(at_y) * p.size.width + backdrop.whole(at_x))
+}
+
+@inline(never) @overflow(wrap) priv fn Planet.paint_land(p: Planet, t: Turn, mut pixels: [u8]) {
+    for dot in p.points {
+        let at = p.project(dot, 1.0, t)
+        if at.z > 0.05 && p.cell(at.x, at.y) is .Some(cell) { plot(mut pixels, cell, (0.16 + at.z * 0.22) * 255.0) }
+    }
 }
 
 priv fn Planet.paint(p: Planet, mut pixels: [u8]) {
@@ -117,17 +132,8 @@ priv fn Planet.paint(p: Planet, mut pixels: [u8]) {
         tilt_sin: std.f64.sin(TILT),
         tilt_cos: std.f64.cos(TILT),
     }
-    for dot in p.points {
-        let at = p.project(dot, 1.0, t)
-        if at.z > 0.05 { p.mark(at.x, at.y, 0.16 + at.z * 0.22, mut pixels) }
-    }
-    let turn = backdrop.PI
-    while turn < 2.0 * backdrop.PI {
-        if backdrop.nearest(turn * p.radius) % 2 == 0 {
-            p.mark(p.cx + std.f64.cos(turn) * p.radius, p.cy + std.f64.sin(turn) * p.radius, 0.3, mut pixels)
-        }
-        turn += 0.6 / p.radius
-    }
+    p.paint_land(t, mut pixels)
+    for cell in p.limb { plot(mut pixels, cell.to_u64(), 0.3 * 255.0) }
     for city in p.cities {
         let base = p.project(city, 1.0, t)
         if base.z < 0.1 { continue }
@@ -140,18 +146,13 @@ priv fn Planet.paint(p: Planet, mut pixels: [u8]) {
         let line = Line.between(x, y, tip_x, tip_y)
         while line.next() is .Some(at) {
             let along = backdrop.high((at.0 - x).abs(), (at.1 - y).abs())
-            p.mark(at.0.to_f64(), at.1.to_f64(), 0.3 + 0.1 * along.to_f64() / length.to_f64(), mut pixels)
+            let .Some(cell) = p.cell(at.0.to_f64(), at.1.to_f64()) else { continue }
+            plot(mut pixels, cell, (0.3 + 0.1 * along.to_f64() / length.to_f64()) * 255.0)
         }
     }
 }
 
-priv fn Planet.drift(p: Planet) -> f64 {
-    if p.held { return 0.0 }
-    let easing = (p.now - p.touched_at - DRIFT_MS) / EASE_OUT_MS
-    if easing >= 1.0 { return 0.0 }
-    if easing <= 0.0 { return DRIFT * p.direction }
-    DRIFT * p.direction / 2.0 * (1.0 + std.f64.cos(backdrop.PI * easing))
-}
+priv fn Planet.drift(p: Planet) -> f64 { if p.held { 0.0 } else { DRIFT * p.direction * glide(p.now - p.touched_at, DRIFT_MS, EASE_OUT_MS) } }
 
 priv fn Planet.coast(mut p: Planet) {
     let target = p.drift()

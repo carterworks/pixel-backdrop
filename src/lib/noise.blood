@@ -14,7 +14,7 @@ pub const NOISE_SEED: u32 = 0x9e3779b9
 pub const NOISE_OFFSET_X: f64 = 12.9898
 pub const NOISE_OFFSET_Y: f64 = 78.233
 
-pub struct Noise { permutation: Vec<u8>, gradient: Vec<u8> }
+pub struct Noise { permutation: Vec<u8>, slopes: Vec<f64> }
 
 pub fn Noise.new(seed: u32) -> Noise {
     let dice = Dice { state: seed }
@@ -24,73 +24,111 @@ pub fn Noise.new(seed: u32) -> Noise {
         source.swap(i, (dice.roll() * (i + 1).to_f64()).to_u64())
     }
     let permutation: Vec<u8> = Vec.from_fn(512) { i => source[i & 255] }
-    let gradient: Vec<u8> = Vec.from_fn(512) { i => source[i & 255] % 12 }
-    Noise { permutation, gradient }
+    let slopes: Vec<f64> = Vec.from_fn(1024) { i => GRADIENTS[(source[i / 2 & 255] % 12).to_u64() * 2 + (i & 1)] }
+    Noise { permutation, slopes }
 }
 
-@inline
-priv fn corner(n: Noise, at: u64, x: f64, y: f64) -> f64 {
-    let t = 0.5 - x * x - y * y
-    if t <= 0.0 { return 0.0 }
-    let g = n.gradient[at].to_u64() * 2
-    let t2 = t * t
-    t2 * t2 * (GRADIENTS[g] * x + GRADIENTS[g + 1] * y)
-}
+@inline(never) pub fn Noise.at(n: Noise, x: f64, y: f64) -> f64 { at_two(n.permutation[0..512], n.slopes[0..1024], both(x), both(y)).lane(0) }
 
-pub fn Noise.at(n: Noise, x: f64, y: f64) -> f64 {
-    let s = (x + y) * F2
-    let i = std.f64.floor(x + s)
-    let j = std.f64.floor(y + s)
-    let t = (i + j) * G2
+@inline(always) @overflow(wrap) priv fn at_two(permutation: [u8], slopes: [f64], x: simd<f64, 2>, y: simd<f64, 2>) -> simd<f64, 2> {
+    let one = std.simd.f64x2.splat(1.0)
+    let skew = std.simd.f64x2.splat(G2)
+    let s = (x + y) * std.simd.f64x2.splat(F2)
+    let i = floor_two(x + s)
+    let j = floor_two(y + s)
+    let t = (i + j) * skew
     let x0 = x - (i - t)
     let y0 = y - (j - t)
-    let across: u64 = if x0 > y0 { 1 } else { 0 }
-    let down: u64 = 1 - across
-    let ii = (i.to_i64() & 255).to_u64()
-    let jj = (j.to_i64() & 255).to_u64()
-    let n0 = corner(n, ii + n.permutation[jj].to_u64(), x0, y0)
-    let n1 = corner(n, ii + across + n.permutation[jj + down].to_u64(), x0 - across.to_f64() + G2, y0 - down.to_f64() + G2)
-    let n2 = corner(n, ii + 1 + n.permutation[jj + 1].to_u64(), x0 - 1.0 + 2.0 * G2, y0 - 1.0 + 2.0 * G2)
-    70.0 * (n0 + n1 + n2)
+    let right = x0 > y0
+    let across = std.simd.f64x2.select(right, one, std.simd.f64x2.splat(0.0))
+    let columns = whole_two(i)
+    let rows = whole_two(j)
+    let first = corners(permutation, columns.0, rows.0, right.lane(0))
+    let second = corners(permutation, columns.1, rows.1, right.lane(1))
+    let n0 = corner_two(slopes, first.0, second.0, x0, y0)
+    let n1 = corner_two(slopes, first.1, second.1, x0 - across + skew, y0 - (one - across) + skew)
+    let far = std.simd.f64x2.splat(2.0 * G2)
+    let n2 = corner_two(slopes, first.2, second.2, x0 - one + far, y0 - one + far)
+    std.simd.f64x2.splat(70.0) * (n0 + n1 + n2)
+}
+
+@inline(always) @overflow(wrap) priv fn corners(permutation: [u8], column: i32, row: i32, right: bool) -> (u64, u64, u64) {
+    let i = (column & 255).to_u64()
+    let j = (row & 255).to_u64()
+    let across: u64 = if right { 1 } else { 0 }
+    (i + permutation[j].to_u64(), i + across + permutation[j + 1 - across].to_u64(), i + 1 + permutation[j + 1].to_u64())
+}
+
+@inline(always) @overflow(wrap) priv fn corner_two(slopes: [f64], a: u64, b: u64, x: simd<f64, 2>, y: simd<f64, 2>) -> simd<f64, 2> {
+    let t = std.simd.f64x2.splat(0.5) - x * x - y * y
+    let t2 = t * t
+    let dx = std.simd.f64x2.from_array([slopes[a * 2], slopes[b * 2]])
+    let dy = std.simd.f64x2.from_array([slopes[a * 2 + 1], slopes[b * 2 + 1]])
+    let zero = std.simd.f64x2.splat(0.0)
+    std.simd.f64x2.select(t > zero, t2 * t2 * (dx * x + dy * y), zero)
 }
 
 @derive(Copy)
 pub struct Drift { step: u64, frequency: f64, x: f64, y: f64, amount: f64 }
 
 /// Samples every `step` cells and fills between: near-identical for 1/step² of the cost.
-@overflow(wrap)
 pub fn Noise.lay(n: Noise, mut field: Vec<f32>, mut lattice: Vec<f32>, columns: u64, rows: u64, d: Drift) {
     let step = d.step.to_f64()
     let width = (columns + d.step - 2) / d.step + 1
     let height = (rows + d.step - 2) / d.step + 1
     let half = d.amount * 0.5
     let spacing = step * d.frequency
-    lattice.clear()
+    // Room for an odd row's last pair.
+    if lattice.len() != width * height + 1 { lattice = Vec.filled(width * height + 1, 0.0) }
     for ly in 0..height {
-        let y = ly.to_f64() * spacing + d.y
-        for lx in 0..width {
-            lattice.push((half + half * n.at(lx.to_f64() * spacing + d.x, y)).to_f32())
-        }
+        sample(n.permutation[0..512], n.slopes[0..1024], mut lattice[ly * width..(ly + 1) * width + 1], d.x, ly.to_f64() * spacing + d.y, spacing, half)
     }
-    let line: Vec<f32> = Vec.filled(width, 0.0)
+    let line: Vec<f32> = Vec.filled(width + 1, 0.0)
     for y in 0..rows {
         let ly = y / d.step
         let fy = y.to_f64() / step - ly.to_f64()
         let above = ly * width
         let below = if ly + 1 < height { above + width } else { above }
-        for lx in 0..width {
-            let top = lattice[above + lx].to_f64()
-            line[lx] = (top + (lattice[below + lx].to_f64() - top) * fy).to_f32()
-        }
-        for lx in 0..width {
-            let left = line[lx].to_f64()
-            let slope = ((if lx + 1 < width { line[lx + 1].to_f64() } else { left }) - left) / step
-            let value = left
-            for x in lx * d.step..std.num.min(columns, (lx + 1) * d.step) {
-                let i = y * columns + x
-                if value > field[i].to_f64() { field[i] = value.to_f32() }
-                value += slope
-            }
+        between(lattice[above..above + width], lattice[below..below + width], fy, mut line[0..width])
+        line[width] = line[width - 1]
+        if d.step == 1 { raise(line[0..columns], mut field[y * columns..(y + 1) * columns]) } else { fill_row(line, d.step, mut field[y * columns..(y + 1) * columns]) }
+    }
+}
+
+@inline(never) priv fn raise(line: [f32], mut row: [f32]) {
+    let to = line[0..row.len()]
+    for x in 0..row.len() { if to[x] > row[x] { row[x] = to[x] } }
+}
+
+@inline(never) @overflow(wrap) priv fn sample(permutation: [u8], slopes: [f64], mut out: [f32], x: f64, y: f64, spacing: f64, half: f64) {
+    let middle = std.simd.f64x2.splat(half)
+    let lx: u64 = 0
+    while lx + 1 < out.len() {
+        let across = std.simd.f64x2.from_array([lx.to_f64() * spacing + x, (lx + 1).to_f64() * spacing + x])
+        put_two(mut out, lx, middle + middle * at_two(permutation[0..512], slopes[0..1024], across, std.simd.f64x2.splat(y)))
+        lx += 2
+    }
+}
+
+@inline(never) priv fn between(above: [f32], below: [f32], share: f64, mut out: [f32]) {
+    let count = out.len()
+    let a = above[0..count]
+    let b = below[0..count]
+    for i in 0..count { out[i] = (a[i].to_f64() + (b[i].to_f64() - a[i].to_f64()) * share).to_f32() }
+}
+
+@inline(never) @overflow(wrap) priv fn fill_row(line: [f32], step: u64, mut row: [f32]) {
+    let x: u64 = 0
+    let lx: u64 = 0
+    while x < row.len() {
+        let value = line[lx].to_f64()
+        let slope = (line[lx + 1].to_f64() - value) / step.to_f64()
+        lx += 1
+        let end = std.num.min(row.len(), x + step)
+        while x < end {
+            row[x] = std.f64.max(value, row[x].to_f64()).to_f32()
+            value += slope
+            x += 1
         }
     }
 }

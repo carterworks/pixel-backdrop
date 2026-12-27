@@ -98,7 +98,7 @@ test("a ghost fades the last frame out over time, then lets the canvas rest", as
 });
 
 test("drifting noise presents at about 8 fps", async () => {
-  const canvas = mount(4, { noise: "50", noiseSpeed: "5" });
+  const canvas = mount(1, { noise: "50", noiseSpeed: "5" });
   draw(canvas, 0);
   await advance(1000);
   work.length = 0;

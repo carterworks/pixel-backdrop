@@ -27,9 +27,9 @@ priv fn digit(c: u8) -> Option<u32> {
     if lower >= 'a' && lower <= 'f' { .Some((lower - 'a').to_u32() + 10) } else { .None }
 }
 
-pub fn Rgb.of(packed: u32) -> Rgb {
-    Rgb { r: (packed >> 16).to_f64(), g: ((packed >> 8) & 255).to_f64(), b: (packed & 255).to_f64() }
-}
+pub fn Rgb.of(packed: u32) -> Rgb { Rgb { r: (packed >> 16).to_f64(), g: ((packed >> 8) & 255).to_f64(), b: (packed & 255).to_f64() } }
+
+pub fn Rgb.packed(c: Rgb, alpha: u8) -> u32 { byte(c.r).to_u32() | byte(c.g).to_u32() << 8 | byte(c.b).to_u32() << 16 | alpha.to_u32() << 24 }
 
 pub fn Rgb.hex(value: str) -> Option<Rgb> {
     let hex = value.trim()
@@ -42,9 +42,7 @@ pub fn Rgb.hex(value: str) -> Option<Rgb> {
     .Some(Rgb.of(packed))
 }
 
-pub fn Rgb.css(value: str) -> Rgb needs { Page } {
-    Rgb.hex(value) ?? Rgb.of(Page.colour(value))
-}
+pub fn Rgb.css(value: str) -> Rgb needs { Page } { Rgb.hex(value) ?? Rgb.of(Page.colour(value)) }
 
 pub struct Pairs { of: Map<str, str> }
 
@@ -69,11 +67,8 @@ priv fn digits(s: str, from: u64) -> u64 {
     s.len()
 }
 
-priv fn signed(s: str, at: u64) -> u64 {
-    if at < s.len() && (s.byte(at) == '-' || s.byte(at) == '+') { at + 1 } else { at }
-}
+priv fn signed(s: str, at: u64) -> u64 { if at < s.len() && (s.byte(at) == '-' || s.byte(at) == '+') { at + 1 } else { at } }
 
-/// The number a value starts with, as `Number.parseFloat` reads it.
 pub fn Pairs.number(p: Pairs, key: str) -> Option<f64> {
     let .Some(value) = p.get(key) else { return .None }
     let s = value.trim()
@@ -104,7 +99,6 @@ priv fn tidy(s: str) -> str {
     out
 }
 
-/// `Number.parseInt`, which stops at the first character that is not a digit.
 pub fn Pairs.whole(p: Pairs, key: str) -> Option<f64> {
     let .Some(value) = p.get(key) else { return .None }
     let s = value.trim()

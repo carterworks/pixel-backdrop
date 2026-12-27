@@ -79,13 +79,9 @@ priv fn band(angle: str, half: str, inside: str, outside: str) -> str {
     "linear-gradient($angle, $outside calc(50% - $half - 0.5px), $inside calc(50% - $half + 0.5px) calc(50% + $half - 0.5px), $outside calc(50% + $half + 0.5px))"
 }
 
-priv fn disc(x: str, radius: str) -> str {
-    "radial-gradient(circle at $x 50%, #000 calc($radius - 0.5px), transparent calc($radius + 0.5px))"
-}
+priv fn disc(x: str, radius: str) -> str { "radial-gradient(circle at $x 50%, #000 calc($radius - 0.5px), transparent calc($radius + 0.5px))" }
 
-priv fn corner(from: str, x: str, y: str) -> str {
-    "conic-gradient(from ${from}deg at calc(50% $x) calc(50% $y), $INK 0 90deg, transparent 0)"
-}
+priv fn corner(from: str, x: str, y: str) -> str { "conic-gradient(from ${from}deg at calc(50% $x) calc(50% $y), $INK 0 90deg, transparent 0)" }
 
 priv fn Geometry.tile(g: Geometry, image: str) -> str { g.tile_at(image, "${g.offset()}px ${g.offset()}px") }
 priv fn Geometry.tile_at(_: Geometry, image: str, at: str) -> str { "$image $at / $STRIDE $STRIDE" }
@@ -95,9 +91,7 @@ priv fn Geometry.stripes(g: Geometry, direction: str, ink: str) -> str {
     "repeating-linear-gradient($direction, $ink 0 ${lead}px, transparent 0 calc(${lead}px + $CELL), $ink 0 $STRIDE)"
 }
 
-priv fn Geometry.gaps(g: Geometry) -> Vec<str> {
-    if g.gap > 0.0 { [g.stripes("to right", INK), g.stripes("to bottom", INK)] } else { [] }
-}
+priv fn Geometry.gaps(g: Geometry) -> Vec<str> { if g.gap > 0.0 { [g.stripes("to right", INK), g.stripes("to bottom", INK)] } else { [] } }
 
 priv fn Geometry.outside(g: Geometry, angle: str, half: str) -> str { g.tile(band(angle, half, "transparent", INK)) }
 

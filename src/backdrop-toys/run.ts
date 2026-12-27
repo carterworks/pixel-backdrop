@@ -1,7 +1,6 @@
 import { Bitmap, Core } from "../lib/core.ts";
 import { listen, pointOn, type Toy, type ToyCanvas, visibleCells } from "./toy.ts";
 
-// What a toy asks for, as toy.blood lists it.
 const WAKE = 1;
 const PUT = 2;
 const SLEEP = 4;

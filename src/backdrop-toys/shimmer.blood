@@ -34,11 +34,18 @@ priv fn Shimmer.ring(s: Shimmer, ripple: Ripple, progress: f64, mut pixels: [u8]
     let radius = progress * RIPPLE_SIZE * s.size.scale()
     let strength = 1.0 - progress
     let reach = backdrop.ceil(radius + 1.0)
+    // A little wide, to leave the exact edge to the exact distance.
+    let outer = (radius + 1.001) * (radius + 1.001)
+    let inner = if radius > 1.001 { (radius - 1.001) * (radius - 1.001) } else { 0.0 }
     let cx = backdrop.cell(ripple.x)
     let cy = backdrop.cell(ripple.y)
     for y in backdrop.high(0, cy - reach)..backdrop.low(s.size.rows(), cy + reach + 1) {
         for x in backdrop.high(0, cx - reach)..backdrop.low(s.size.columns(), cx + reach + 1) {
-            let distance = backdrop.hypot(x.to_f64() + 0.5 - ripple.x, y.to_f64() + 0.5 - ripple.y)
+            let dx = x.to_f64() + 0.5 - ripple.x
+            let dy = y.to_f64() + 0.5 - ripple.y
+            let square = dx * dx + dy * dy
+            if square > outer || square < inner { continue }
+            let distance = backdrop.hypot(dx, dy)
             let cover = 1.0 - (distance - radius).abs()
             if cover > 0.0 { plot(mut pixels, (y * s.size.columns() + x).to_u64(), cover * strength * 255.0) }
         }

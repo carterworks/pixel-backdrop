@@ -1,0 +1,35 @@
+namespace backdrop
+
+@inline(always) pub fn both(x: f64) -> simd<f64, 2> { std.simd.f64x2.splat(x) }
+@inline(always) pub fn pair(x: f64, y: f64) -> simd<f64, 2> { std.simd.f64x2.from_array([x, y]) }
+
+// Built here and not by `pair`, which is only inlined at link time, too late to load both numbers at once.
+@inline(always) pub fn two(xs: [f32], at: u64) -> simd<f64, 2> {
+    let near = xs[at..at + 2]
+    std.simd.f64x2.from_array([near[0].to_f64(), near[1].to_f64()])
+}
+
+@inline(always) pub fn put_two(mut xs: [f32], at: u64, v: simd<f64, 2>) { put_both(mut xs[at..at + 2], v.lane(0).to_f32(), v.lane(1).to_f32()) }
+
+@inline(always) priv fn put_both(mut xs: [f32], x: f32, y: f32) {
+    xs[0] = x
+    xs[1] = y
+}
+
+@inline(always) pub fn floor_two(v: simd<f64, 2>) -> simd<f64, 2> {
+    let near = v + std.simd.f64x2.splat(ROUNDER) - std.simd.f64x2.splat(ROUNDER)
+    std.simd.f64x2.select(near > v, near - std.simd.f64x2.splat(1.0), near)
+}
+
+@inline(always) pub fn whole_two(v: simd<f64, 2>) -> (i32, i32) {
+    let bits = v + std.simd.f64x2.splat(ROUNDER)
+    (bits.lane(0).to_bits().to_i32(), bits.lane(1).to_bits().to_i32())
+}
+
+@inline(always) pub fn abs_two(v: simd<f64, 2>) -> simd<f64, 2> { std.simd.f64x2.max(v, -v) }
+
+pub const WHITE: u32 = 0xffffff
+
+@inline(always) @overflow(wrap) pub fn pixel(pixels: [u8], cell: u64) -> u32 { std.bytes.load_u32_le(pixels, cell * 4) }
+@inline(always) @overflow(wrap) pub fn put_pixel(mut pixels: [u8], cell: u64, value: u32) { std.bytes.store_u32_le_slice(mut pixels, cell * 4, value) }
+@inline(always) @overflow(wrap) pub fn white(alpha: u8) -> u32 { alpha.to_u32() << 24 | WHITE }

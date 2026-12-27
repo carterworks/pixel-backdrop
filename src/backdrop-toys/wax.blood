@@ -23,7 +23,7 @@ pub struct Wax {
     size: Size
     scale: f64
     blobs: Vec<Blob> = []
-    near: Vec<f64>
+    near: Vec<f64> = []
     far: Vec<f64> = []
     pointer: Point = Point {}
     hovering: bool = false
@@ -67,7 +67,6 @@ pub fn Wax.new(size: Size, visible: Cells, clock: f64) -> Wax needs { backdrop.P
         size,
         scale,
         blobs,
-        near: Vec.filled(size.area(), 0.0),
         visible,
         box: Box.around(visible, size),
         last_input: clock,
@@ -90,7 +89,6 @@ priv fn Wax.shove(mut w: Wax, x: f64, y: f64) {
     }
 }
 
-// Never zero, so it can divide.
 priv fn apart(dx: f64, dy: f64) -> f64 {
     let distance = backdrop.hypot(dx, dy)
     if distance == 0.0 { 1.0 } else { distance }
@@ -185,55 +183,78 @@ priv fn Wax.step(mut w: Wax) needs { backdrop.Page } {
 }
 
 // A blob's influence above TAIL is summed exactly nearby; the smooth rest is sampled coarsely and interpolated.
-@overflow(wrap)
 priv fn Wax.paint(mut w: Wax, mut pixels: [u8]) {
     let b = w.box
     if b.left >= b.right || b.top >= b.bottom { return }
-    let columns = w.size.width
-    let far_width = (b.right - b.left + FAR_STRIDE - 1) / FAR_STRIDE + 2
+    let near_width = (b.right - b.left + 1) / 2 * 2
+    let far_width = ((b.right - b.left + FAR_STRIDE - 1) / FAR_STRIDE + 3) / 2 * 2
     let far_height = (b.bottom - b.top + FAR_STRIDE - 1) / FAR_STRIDE + 2
-    for y in b.top..b.bottom {
-        for i in y * columns + b.left..y * columns + b.right { w.near[i] = 0.0 }
-    }
-    w.far.clear()
-    for _ in 0..far_width * far_height { w.far.push(0.0) }
+    zero(mut w.near, near_width * (b.bottom - b.top))
+    zero(mut w.far, far_width * far_height)
     for blob in w.blobs {
         let strength = blob.r * blob.r
         let radius = blob.r * (1.0 / TAIL).sqrt()
-        let x0 = backdrop.high(b.left.to_i64(), backdrop.cell(blob.x - radius))
-        let x1 = backdrop.low(b.right.to_i64(), backdrop.ceil(blob.x + radius))
+        let x0 = backdrop.high(0, backdrop.cell(blob.x - radius) - b.left.to_i64()).to_u64() / 2 * 2
+        let x1 = backdrop.low(near_width.to_i64(), backdrop.ceil(blob.x + radius) - b.left.to_i64())
         let y0 = backdrop.high(b.top.to_i64(), backdrop.cell(blob.y - radius))
         let y1 = backdrop.low(b.bottom.to_i64(), backdrop.ceil(blob.y + radius))
         for y in y0..y1 {
+            let row = (y.to_u64() - b.top) * near_width
             let dy = y.to_f64() + 0.5 - blob.y
-            let row = y.to_u64() * columns
-            for x in x0..x1 {
-                let dx = x.to_f64() + 0.5 - blob.x
-                let reach = strength / (dx * dx + dy * dy + 0.5)
-                if reach > TAIL { w.near[row + x.to_u64()] += reach - TAIL }
-            }
+            let from = (b.left + x0).to_f64() + 0.5
+            if x0.to_i64() < x1 { warm(mut w.near[row + x0..row + (x1.to_u64() + 1) / 2 * 2], from, 1.0, blob.x, dy, strength, true) }
         }
         for j in 0..far_height {
             let dy = (b.top + j * FAR_STRIDE).to_f64() + 0.5 - blob.y
-            for i in 0..far_width {
-                let dx = (b.left + i * FAR_STRIDE).to_f64() + 0.5 - blob.x
-                w.far[j * far_width + i] += std.f64.min(TAIL, strength / (dx * dx + dy * dy + 0.5))
-            }
+            warm(mut w.far[j * far_width..(j + 1) * far_width], b.left.to_f64() + 0.5, FAR_STRIDE.to_f64(), blob.x, dy, strength, false)
         }
     }
-    for y in b.top..b.bottom {
-        let j = (y - b.top) / FAR_STRIDE
-        let fy = ((y - b.top) % FAR_STRIDE).to_f64() / FAR_STRIDE.to_f64()
-        for x in b.left..b.right {
-            let at = j * far_width + (x - b.left) / FAR_STRIDE
-            let fx = ((x - b.left) % FAR_STRIDE).to_f64() / FAR_STRIDE.to_f64()
-            let above = w.far[at] * (1.0 - fx) + w.far[at + 1] * fx
-            let below = w.far[at + far_width] * (1.0 - fx) + w.far[at + far_width + 1] * fx
-            let sum = w.near[y * columns + x] + above * (1.0 - fy) + below * fy
-            let level: f32 = if sum >= 1.0 { 1.0 } else if sum > 0.72 { 0.55 } else if sum > 0.5 { 0.22 } else { 0.0 }
-            paint_white(mut pixels, (y * columns + x) * 4, backdrop.byte(level.to_f64() * 255.0))
-        }
+    for y in 0..b.bottom - b.top {
+        let far = y / FAR_STRIDE * far_width
+        let fy = (y % FAR_STRIDE).to_f64() / FAR_STRIDE.to_f64()
+        let first = (y + b.top) * w.size.width + b.left
+        paint_wax(w.near[y * near_width..(y + 1) * near_width], w.far[far..far + far_width * 2], fy, mut pixels[first * 4..(first + b.right - b.left) * 4])
     }
+}
+
+priv fn zero(mut xs: Vec<f64>, count: u64) {
+    if xs.len() != count { xs = Vec.filled(count, 0.0) }
+    std.slice.fill(mut xs, 0.0)
+}
+
+@inline(never) @overflow(wrap) priv fn warm(mut row: [f64], from: f64, stride: f64, blob: f64, dy: f64, strength: f64, above: bool) {
+    let tail = backdrop.both(TAIL)
+    let x = backdrop.pair(from, from + stride)
+    let k: u64 = 0
+    while k + 2 <= row.len() {
+        let dx = x - backdrop.both(blob)
+        let reach = backdrop.both(strength) / (dx * dx + backdrop.both(dy * dy) + backdrop.both(0.5))
+        let share = if above { std.simd.f64x2.max(reach, tail) - tail } else { std.simd.f64x2.min(tail, reach) }
+        std.simd.f64x2.store_slice(std.simd.f64x2.load_slice(row, k) + share, mut row, k)
+        x += backdrop.both(2.0 * stride)
+        k += 2
+    }
+}
+
+@inline(never) @overflow(wrap) priv fn paint_wax(near: [f64], far: [f64], fy: f64, mut pixels: [u8]) {
+    let below = far.len() / 2
+    let count = pixels.len() / 4
+    let k: u64 = 0
+    while k < count {
+        let at = k / FAR_STRIDE
+        let fx = if k % FAR_STRIDE == 0 { backdrop.pair(0.0, 0.25) } else { backdrop.pair(0.5, 0.75) }
+        let bx = backdrop.both(1.0) - fx
+        let upper = backdrop.both(far[at]) * bx + backdrop.both(far[at + 1]) * fx
+        let lower = backdrop.both(far[at + below]) * bx + backdrop.both(far[at + below + 1]) * fx
+        let sum = std.simd.f64x2.load_slice(near, k) + upper * backdrop.both(1.0 - fy) + lower * backdrop.both(fy)
+        backdrop.put_pixel(mut pixels, k, shade(sum.lane(0)))
+        if k + 1 < count { backdrop.put_pixel(mut pixels, k + 1, shade(sum.lane(1))) }
+        k += 2
+    }
+}
+
+@inline(always) priv fn shade(sum: f64) -> u32 {
+    if sum >= 1.0 { backdrop.white(255) } else if sum > 0.72 { backdrop.white(140) } else if sum > 0.5 { backdrop.white(56) } else { backdrop.white(0) }
 }
 
 pub fn Wax.frame(mut w: Wax, now: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {

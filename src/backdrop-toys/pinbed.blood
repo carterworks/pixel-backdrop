@@ -66,7 +66,10 @@ priv fn Pinbed.push(mut p: Pinbed, at: Point, radius: f64, strength: f64, ease: 
     let cy = backdrop.nearest(at.y)
     for y in backdrop.high(0, cy - reach)..backdrop.low(p.size.rows(), cy + reach + 1) {
         for x in backdrop.high(0, cx - reach)..backdrop.low(p.size.columns(), cx + reach + 1) {
-            let r = backdrop.hypot(x.to_f64() + 0.5 - at.x, y.to_f64() + 0.5 - at.y) / radius
+            let dx = x.to_f64() + 0.5 - at.x
+            let dy = y.to_f64() + 0.5 - at.y
+            if dx * dx + dy * dy > radius * radius * 1.001 { continue }
+            let r = backdrop.hypot(dx, dy) / radius
             if r >= 1.0 { continue }
             let i = (y * p.size.columns() + x).to_u64()
             let target = strength * (1.0 - r * r).sqrt()
@@ -94,19 +97,22 @@ priv fn Pinbed.launch(mut p: Pinbed) needs { backdrop.Page } {
     })
 }
 
-@overflow(wrap)
 priv fn Pinbed.paint(mut p: Pinbed, mut pixels: [u8]) {
     std.slice.fill(mut pixels, 0)
-    let width = p.size.width
-    let lit_rise = 0.04 / p.scale
-    for pin in p.down {
-        let i = pin.to_u64()
-        let depth = p.depth[i].to_f64()
-        let rise = if i % width > 0 && i >= width { depth - p.depth[i - width - 1].to_f64() } else { 0.0 }
-        let level = depth * 0.7 + (if rise > lit_rise { 0.3 } else { 0.0 })
-        paint_white(mut pixels, i * 4, backdrop.byte(backdrop.round(backdrop.clamp(level, 0.0, 1.0) * 5.0) * 51.0))
-    }
+    let shades: [u32; 6] = [0; 6]
+    for k: u64 in 0..6 { shades[k] = backdrop.white(backdrop.byte(k.to_f64() * 51.0)) }
+    paint_pins(p.down, p.depth, p.size.width, 0.04 / p.scale, shades, mut pixels)
     p.lit = p.down.len() > 0
+}
+
+@inline(never) @overflow(wrap) priv fn paint_pins(down: [u32], depths: [f32], width: u64, lit_rise: f64, shades: [u32; 6], mut pixels: [u8]) {
+    for pin in down {
+        let i = pin.to_u64()
+        let depth = depths[i].to_f64()
+        let level = depth * 0.7
+        if i > width && depth - depths[i - width - 1].to_f64() > lit_rise && pin % width.to_u32() > 0 { level += 0.3 }
+        backdrop.put_pixel(mut pixels, i, shades[backdrop.whole(backdrop.round(level * 5.0))])
+    }
 }
 
 priv fn Pinbed.imprint_hand(mut p: Pinbed) {

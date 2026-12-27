@@ -13,9 +13,9 @@ struct Panel {
     unlit: backdrop.Rgb
     light: Vec<f32> = []
     across: Vec<f32> = []
+    // Shadows by a hash of the pixel that casts them, as `pixel << 32 | shadow`.
+    casts: Vec<u64> = []
 }
-
-const WHITE: u32 = 0xffffff
 
 @export("pb_panel_new")
 fn open(columns: u32, rows: u32) -> u64 {
@@ -24,7 +24,7 @@ fn open(columns: u32, rows: u32) -> u64 {
         rows: rows.to_u64(),
         haze: Haze { noise: backdrop.Noise.new(backdrop.NOISE_SEED) },
         palette: Palette { table: [] },
-        unlit: backdrop.Rgb.of(WHITE),
+        unlit: backdrop.Rgb.of(backdrop.WHITE),
     })
 }
 
@@ -58,7 +58,8 @@ fn configure(panel: u64, wire: [u8]) needs { backdrop.Page } {
     if casts {
         let unlit: Option<str> = if p.palette.on() { data.get("data-palette-base") } else { .None }
         p.opacity = g.shadow.opacity / 100.0
-        p.unlit = if unlit is .Some(css) { backdrop.Rgb.css(css) } else { backdrop.Rgb.of(WHITE) }
+        p.unlit = if unlit is .Some(css) { backdrop.Rgb.css(css) } else { backdrop.Rgb.of(backdrop.WHITE) }
+        p.casts = Vec.filled(CASTS, p.shadow(0).to_u64())
     }
     backdrop.Page.say(g.style(p.columns, p.rows))
     backdrop.Page.say(if casts { "${p.opacity} ${p.unlit.r} ${p.unlit.g} ${p.unlit.b}" } else { "" })
@@ -70,7 +71,6 @@ fn configure(panel: u64, wire: [u8]) needs { backdrop.Page } {
     }
 }
 
-@overflow(wrap)
 priv fn Panel.reshape(mut p: Panel, shape: Shape) {
     p.shape = shape
     p.sources = []
@@ -138,7 +138,6 @@ fn dissolve(panel: u64, now: f64, mut pixels: [u8]) -> bool {
     p.dissolve.apply(mut pixels, now) == .Active
 }
 
-@overflow(wrap)
 @export("pb_panel_layer")
 fn layer(panel: u64, at: u32, pixels: [u8], mut out: [u8]) {
     let p = std.hot.box_take<Panel>(panel)
@@ -147,14 +146,13 @@ fn layer(panel: u64, at: u32, pixels: [u8], mut out: [u8]) {
     let sources = p.sources[at.to_u64()]
     for cell in 0..sources.len() {
         let source = sources[cell]
-        for c in 0..4 { out[cell * 4 + c] = if source < 0 { 0 } else { pixels[source.to_u64() * 4 + c] } }
+        backdrop.put_pixel(mut out, cell, if source < 0 { 0 } else { backdrop.pixel(pixels, source.to_u64()) })
     }
 }
 
 // The glow is plain paint, not a blur filter with an additive blend, which software rendering re-does on every present.
 const GLOW: f64 = 0.8
 
-@overflow(wrap)
 // Paint can only cover, never add, so stripes are lit brighter to make up for the glow laid over them.
 @export("pb_panel_shine")
 fn shine(panel: u64, pixels: [u8], mut glow: [u8], mut stripes: [u8]) {
@@ -169,53 +167,90 @@ fn shine(panel: u64, pixels: [u8], mut glow: [u8], mut stripes: [u8]) {
     lay_glow(pixels, p.light, mut glow, mut stripes)
 }
 
-@overflow(wrap)
 priv fn blur(pixels: [u8], columns: u64, mut light: [f32], mut across: [f32]) {
     let line = columns * 3
-    for cell in 0..pixels.len() / 4 {
-        let alpha = pixels[cell * 4 + 3].to_f64() / 255.0
-        for c in 0..3 { light[cell * 3 + c] = (pixels[cell * 4 + c].to_f64() * alpha).to_f32() }
-    }
-    for row in 0..light.len() / line {
-        for i in 0..line {
-            let at = row * line + i
-            let left = light[if i >= 3 { at - 3 } else { at }].to_f64()
-            let right = light[if i + 3 < line { at + 3 } else { at }].to_f64()
-            across[at] = ((left + 6.0 * light[at].to_f64() + right) / 8.0).to_f32()
-        }
-    }
-    for at in 0..light.len() {
-        let up = across[if at >= line { at - line } else { at }].to_f64()
-        let down = across[if at + line < across.len() { at + line } else { at }].to_f64()
-        light[at] = (GLOW * ((up + 6.0 * across[at].to_f64() + down) / 8.0)).to_f32()
-    }
-}
-
-@overflow(wrap)
-priv fn lay_glow(pixels: [u8], light: [f32], mut glow: [u8], mut stripes: [u8]) {
-    for cell in 0..pixels.len() / 4 {
-        let i = cell * 4
-        let peak = std.f64.max(light[cell * 3].to_f64(), std.f64.max(light[cell * 3 + 1].to_f64(), light[cell * 3 + 2].to_f64()))
-        let cover = backdrop.round(peak)
-        let shown = cover / 255.0
-        glow[i + 3] = backdrop.byte(cover)
+    let rows = light.len() / line
+    let row: Vec<f32> = Vec.filled(line + 6, 0.0)
+    for y in 0..rows {
+        shed(pixels[y * columns * 4..(y + 1) * columns * 4], mut row[3..line + 3])
         for c in 0..3 {
-            let lit = light[cell * 3 + c].to_f64()
-            let paint = if cover == 0.0 { 0 } else { backdrop.byte(lit / shown) }
-            glow[i + c] = paint
-            let under = shown * paint.to_f64()
-            let bare = backdrop.byte((std.f64.min(255.0, lit) - under) / (1.0 - shown))
-            for k in 0..3 { stripes[(cell * 3 + k) * 4 + c] = bare }
-            let own = std.f64.min(255.0, lit + pixels[i + c].to_f64())
-            stripes[(cell * 3 + c) * 4 + c] = backdrop.byte((own - under) / (1.0 - shown))
+            row[c] = row[c + 3]
+            row[line + 3 + c] = row[line + c]
         }
-        for k in 0..3 { stripes[(cell * 3 + k) * 4 + 3] = pixels[i + 3] }
+        smooth(row[0..line], row[3..line + 3], row[6..line + 6], 1.0, mut across[y * line..(y + 1) * line])
+    }
+    for y in 0..rows {
+        let up = std.num.max(y, 1) - 1
+        let down = std.num.min(y + 1, rows - 1)
+        smooth(across[up * line..(up + 1) * line], across[y * line..(y + 1) * line], across[down * line..(down + 1) * line], GLOW, mut light[y * line..(y + 1) * line])
     }
 }
 
-priv fn darkening(value: u8, unlit: f64) -> f64 {
-    if unlit == 0.0 { 0.0 } else { std.f64.max(0.0, 1.0 - value.to_f64() / unlit) }
+@inline(never) @overflow(wrap) priv fn smooth(before: [f32], here: [f32], after: [f32], gain: f64, mut out: [f32]) {
+    let count = out.len()
+    let a = before[0..count]
+    let b = here[0..count]
+    let c = after[0..count]
+    for i in 0..count { out[i] = (gain * ((a[i].to_f64() + 6.0 * b[i].to_f64() + c[i].to_f64()) / 8.0)).to_f32() }
 }
+
+@inline(never) @overflow(wrap) priv fn shed(pixels: [u8], mut light: [f32]) {
+    for cell in 0..pixels.len() / 4 {
+        let from = backdrop.pixel(pixels, cell)
+        let alpha = (from >> 24).to_f64() / 255.0
+        light[cell * 3] = ((from & 255).to_f64() * alpha).to_f32()
+        light[cell * 3 + 1] = (((from >> 8) & 255).to_f64() * alpha).to_f32()
+        light[cell * 3 + 2] = (((from >> 16) & 255).to_f64() * alpha).to_f32()
+    }
+}
+
+@inline(never) @overflow(wrap) priv fn lay_glow(pixels: [u8], light: [f32], mut glow: [u8], mut stripes: [u8]) {
+    let last: (u32, f32, f32, f32) = (0, -1.0, 0.0, 0.0)
+    for cell in 0..pixels.len() / 4 {
+        let from = backdrop.pixel(pixels, cell)
+        let lit = light[cell * 3..cell * 3 + 3]
+        // Frames are mostly runs of one colour.
+        if from == last.0 && lit[0] == last.1 && lit[1] == last.2 && lit[2] == last.3 {
+            backdrop.put_pixel(mut glow, cell, backdrop.pixel(glow, cell - 1))
+            for k in 0..3 { backdrop.put_pixel(mut stripes, cell * 3 + k, backdrop.pixel(stripes, cell * 3 + k - 3)) }
+            continue
+        }
+        last = (from, lit[0], lit[1], lit[2])
+        let red_green = backdrop.two(lit, 0)
+        let blue = backdrop.both(lit[2].to_f64())
+        let cover = backdrop.round(std.f64.max(red_green.lane(0), std.f64.max(red_green.lane(1), blue.lane(0))))
+        let opaque = from & 0xff000000
+        if cover == 0.0 {
+            backdrop.put_pixel(mut glow, cell, 0)
+            for k: u32 in 0..3 { backdrop.put_pixel(mut stripes, cell * 3 + k.to_u64(), from & 255 << k * 8 | opaque) }
+            continue
+        }
+        let share = cover / 255.0
+        let shown = std.simd.f64x2.splat(share)
+        let left = std.simd.f64x2.splat(1.0 - share)
+        let full = std.simd.f64x2.splat(255.0)
+        let paint = backdrop.whole_two(std.simd.f64x2.min(full, red_green / shown))
+        let paint_blue = backdrop.whole_two(std.simd.f64x2.min(full, blue / shown)).0
+        backdrop.put_pixel(mut glow, cell, paint.0.to_u32() | paint.1.to_u32() << 8 | paint_blue.to_u32() << 16 | cover.to_u32() << 24)
+        let under = shown * backdrop.pair(paint.0.to_f64(), paint.1.to_f64())
+        let own = backdrop.pair((from & 255).to_f64(), ((from >> 8) & 255).to_f64())
+        let bare = two_bytes((red_green - under) / left)
+        let lit_up = two_bytes((std.simd.f64x2.min(full, red_green + own) - under) / left)
+        let blues = std.simd.f64x2.min(full, blue + backdrop.pair(0.0, ((from >> 16) & 255).to_f64()))
+        let blue_bytes = two_bytes((blues - shown * backdrop.both(paint_blue.to_f64())) / left)
+        let base = bare | (blue_bytes & 255) << 16 | opaque
+        backdrop.put_pixel(mut stripes, cell * 3, base & 0xffffff00 | lit_up & 255)
+        backdrop.put_pixel(mut stripes, cell * 3 + 1, base & 0xffff00ff | lit_up & 0xff00)
+        backdrop.put_pixel(mut stripes, cell * 3 + 2, base & 0xff00ffff | (blue_bytes & 0xff00) << 8)
+    }
+}
+
+@inline(always) @overflow(wrap) priv fn two_bytes(v: simd<f64, 2>) -> u32 {
+    let whole = backdrop.whole_two(std.simd.f64x2.clamp(v, 0.0, 255.0))
+    whole.0.to_u32() | whole.1.to_u32() << 8
+}
+
+priv fn darkening(value: u8, unlit: f64) -> f64 { if unlit == 0.0 { 0.0 } else { std.f64.max(0.0, 1.0 - value.to_f64() / unlit) } }
 
 @overflow(wrap)
 // A multiply blend would re-blend the whole viewport on every present; this paints the same result.
@@ -223,24 +258,25 @@ priv fn darkening(value: u8, unlit: f64) -> f64 {
 fn cast(panel: u64, pixels: [u8], mut shadow: [u8]) {
     let p = std.hot.box_take<Panel>(panel)
     defer { std.hot.box_put<Panel>(panel, move p) }
-    if pixels.len() != shadow.len() { return }
+    if pixels.len() != shadow.len() || p.casts.len() != CASTS { return }
     for cell in 0..pixels.len() / 4 {
-        let i = cell * 4
-        // Frames are mostly runs of one colour, so copying cuts the cast to a tenth.
-        if i > 0 && pixels[i] == pixels[i - 4] && pixels[i + 1] == pixels[i - 3] && pixels[i + 2] == pixels[i - 2] && pixels[i + 3] == pixels[i - 1] {
-            for c in i..i + 4 { shadow[c] = shadow[c - 4] }
-            continue
-        }
-        let strength = p.opacity * pixels[i + 3].to_f64() / 255.0
-        let factor = backdrop.Rgb {
-            r: 1.0 - strength * darkening(pixels[i], p.unlit.r),
-            g: 1.0 - strength * darkening(pixels[i + 1], p.unlit.g),
-            b: 1.0 - strength * darkening(pixels[i + 2], p.unlit.b),
-        }
-        let paint = backdrop.multiply_overlay(p.unlit, factor)
-        shadow[i] = backdrop.byte(paint.colour.r)
-        shadow[i + 1] = backdrop.byte(paint.colour.g)
-        shadow[i + 2] = backdrop.byte(paint.colour.b)
-        shadow[i + 3] = backdrop.byte(paint.alpha * 255.0)
+        let from = backdrop.pixel(pixels, cell)
+        let slot = (from * 0x9e3779b1 >> 23).to_u64()
+        // A frame has few colours, and a shadow is slow to work out.
+        if (p.casts[slot] >> 32).to_u32() != from { p.casts[slot] = from.to_u64() << 32 | p.shadow(from).to_u64() }
+        backdrop.put_pixel(mut shadow, cell, p.casts[slot].to_u32())
     }
+}
+
+const CASTS: u64 = 512
+
+@inline(never) priv fn Panel.shadow(p: Panel, from: u32) -> u32 {
+    let strength = p.opacity * (from >> 24).to_f64() / 255.0
+    let factor = backdrop.Rgb {
+        r: 1.0 - strength * darkening((from & 255).to_u8(), p.unlit.r),
+        g: 1.0 - strength * darkening((from >> 8 & 255).to_u8(), p.unlit.g),
+        b: 1.0 - strength * darkening((from >> 16 & 255).to_u8(), p.unlit.b),
+    }
+    let paint = backdrop.multiply_overlay(p.unlit, factor)
+    paint.colour.packed(backdrop.byte(paint.alpha * 255.0))
 }

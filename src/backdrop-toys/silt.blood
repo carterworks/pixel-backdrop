@@ -23,6 +23,7 @@ pub struct Silt {
     size: Size
     scale: f64
     grains: Vec<u8>
+    luck: backdrop.Luck = backdrop.Luck {}
     count: u64 = 0
     gravity: i64 = 1
     tipped: bool = false
@@ -65,15 +66,13 @@ pub fn Silt.new(size: Size, visible: Cells) -> Silt {
     }
 }
 
-@inline @overflow(wrap)
-priv fn Silt.at(s: Silt, x: i64, y: i64) -> u64 { (y * s.size.columns() + x).to_u64() }
-@inline
-priv fn Silt.empty(s: Silt, x: i64, y: i64) -> bool { s.grains[s.at(x, y)] == 0 }
+@inline @overflow(wrap) priv fn Silt.at(s: Silt, x: i64, y: i64) -> u64 { (y * s.size.columns() + x).to_u64() }
+@inline priv fn Silt.empty(s: Silt, x: i64, y: i64) -> bool { s.grains[s.at(x, y)] == 0 }
 
 priv fn Silt.put(mut s: Silt, x: i64, y: i64) needs { backdrop.Page } {
     if !s.zone.has(x, y) || !s.empty(x, y) { return }
     let i = s.at(x, y)
-    s.grains[i] = 1 + (backdrop.Page.random() * 3.0).to_u8()
+    s.grains[i] = 1 + (s.luck.roll() * 3.0).to_u8()
     s.count += 1
     s.settled = false
     s.min_row = backdrop.low(s.min_row, y)
@@ -110,17 +109,16 @@ priv fn Silt.fall(mut s: Silt, x: i64, y: i64) -> bool needs { backdrop.Page } {
         s.slide(x, y, x, y + s.gravity)
         return true
     }
-    let side: i64 = if backdrop.Page.random() < 0.5 { -1 } else { 1 }
+    let side: i64 = if s.luck.roll() < 0.5 { -1 } else { 1 }
     s.slip(x, y, side) || s.slip(x, y, -side) || s.creep(x, y, side) || s.creep(x, y, -side)
 }
 
 priv fn Silt.floor(s: Silt) -> i64 { if s.gravity > 0 { s.zone.bottom } else { s.zone.top } }
 
-@overflow(wrap)
 priv fn Silt.sieve(mut s: Silt, share: f64) needs { backdrop.Page } {
     let allowed = backdrop.nearest(share)
     let width = s.zone.right - s.zone.left + 1
-    let start = backdrop.cell(backdrop.Page.random() * width.to_f64())
+    let start = backdrop.cell(s.luck.roll() * width.to_f64())
     for k in 0..width {
         if allowed <= 0 { return }
         let i = s.at(s.zone.left + (start + k) % width, s.floor())
@@ -133,13 +131,10 @@ priv fn Silt.sieve(mut s: Silt, share: f64) needs { backdrop.Page } {
 }
 
 priv fn Silt.drop_outside(mut s: Silt) {
-    for y in 0..s.size.rows() {
-        for x in 0..s.size.columns() {
-            if s.empty(x, y) || s.zone.has(x, y) { continue }
-            let i = s.at(x, y)
-            s.grains[i] = 0
-            s.count -= 1
-        }
+    for i in 0..s.grains.len() {
+        if s.grains[i] == 0 || s.zone.has((i % s.size.width).to_i64(), (i / s.size.width).to_i64()) { continue }
+        s.grains[i] = 0
+        s.count -= 1
     }
 }
 
@@ -188,20 +183,27 @@ priv fn Silt.rezone(mut s: Silt) -> bool {
     moved
 }
 
-priv fn Silt.sweep(mut s: Silt, phase: i64) needs { backdrop.Page } {
+@inline(never) @overflow(wrap) priv fn Silt.sweep(mut s: Silt, phase: i64) needs { backdrop.Page } {
     let z = s.zone
     let floor = s.floor()
     let end = if s.gravity > 0 { backdrop.low(z.bottom, backdrop.high(z.top, s.min_row)) } else { backdrop.high(z.top, backdrop.low(z.bottom, s.max_row)) }
     let farthest = floor
     let shifted = false
     let y = floor - s.gravity
+    let down = (s.gravity * s.size.columns()).to_u64()
     while y != end - s.gravity {
         let forward = (y + phase) & 1 == 1
         for k in 0..z.right - z.left + 1 {
             let x = if forward { z.left + k } else { z.right - k }
-            if s.empty(x, y) { continue }
+            let i = s.at(x, y)
+            if s.grains[i] == 0 { continue }
             farthest = y
-            if s.fall(x, y) { shifted = true }
+            // Most grains are walled in, and can only roll the dice.
+            if s.grains[i + down] != 0 && (x == z.left || s.grains[i - 1] != 0) && (x == z.right || s.grains[i + 1] != 0) {
+                let _ = s.luck.roll()
+            } else if s.fall(x, y) {
+                shifted = true
+            }
         }
         y -= s.gravity
     }
@@ -218,8 +220,8 @@ priv fn Silt.pour(mut s: Silt) needs { backdrop.Page } {
     s.pour_at = .Some(here)
     let spread = POUR_SPREAD * s.scale
     for _ in 0..backdrop.nearest(POUR_GRAINS * s.scale) {
-        let x = here.x + (backdrop.Page.random() - 0.5) * spread
-        let y = here.y + (backdrop.Page.random() - 0.5) * spread
+        let x = here.x + (s.luck.roll() - 0.5) * spread
+        let y = here.y + (s.luck.roll() - 0.5) * spread
         s.put(backdrop.cell(x), backdrop.cell(y))
     }
 }
@@ -227,7 +229,7 @@ priv fn Silt.pour(mut s: Silt) needs { backdrop.Page } {
 priv fn Silt.trickle(mut s: Silt) needs { backdrop.Page } {
     let z = s.zone
     let wander = std.f64.sin(s.now / 5200.0) * (z.right - z.left).to_f64() * 0.34
-    let x = (z.left + z.right).to_f64() / 2.0 + wander + (backdrop.Page.random() - 0.5) * TRICKLE_JITTER * s.scale
+    let x = (z.left + z.right).to_f64() / 2.0 + wander + (s.luck.roll() - 0.5) * TRICKLE_JITTER * s.scale
     s.put(backdrop.cell(x), if s.gravity > 0 { z.top } else { z.bottom })
 }
 
@@ -274,13 +276,16 @@ priv fn Silt.step(mut s: Silt) needs { backdrop.Page } {
     s.drain()
 }
 
-@overflow(wrap)
 priv fn Silt.paint(mut s: Silt, mut pixels: [u8]) {
     let first = backdrop.high(0, backdrop.low(s.min_row, s.shown_min))
     let last = backdrop.low(s.size.rows() - 1, backdrop.high(s.max_row, s.shown_max))
-    for i in s.at(0, first)..s.at(0, last + 1) { paint_white(mut pixels, i * 4, ALPHAS[s.grains[i].to_u64()]) }
+    if first <= last { paint_grains(s.grains[s.at(0, first)..s.at(0, last + 1)], mut pixels[s.at(0, first) * 4..s.at(0, last + 1) * 4]) }
     s.shown_min = s.min_row
     s.shown_max = s.max_row
+}
+
+@inline(never) @overflow(wrap) priv fn paint_grains(grains: [u8], mut pixels: [u8]) {
+    for i in 0..grains.len() { backdrop.put_pixel(mut pixels, i, backdrop.white(ALPHAS[(grains[i] & 3).to_u64()])) }
 }
 
 pub fn Silt.frame(mut s: Silt, now: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {

@@ -12,11 +12,11 @@ import { TOYS } from "./index.ts";
 beforeEach(setUp);
 afterEach(tearDown);
 
-test.each(TOYS)(
-  "$id draws on a plain canvas, goes still by itself, and stops",
+test.each(TOYS.flatMap((toy) => [160, 9].map((size) => ({ ...toy, size }))))(
+  "$id draws on a plain canvas $size cells wide, goes still by itself, and stops",
   async (toy) => {
     const canvas = layOut(document.createElement("canvas"));
-    Object.assign(canvas, { width: 160, height: 160 });
+    Object.assign(canvas, { width: toy.size, height: toy.size });
     document.body.append(canvas);
     const stop = toy.start(canvas);
 
@@ -28,12 +28,13 @@ test.each(TOYS)(
       for (let at = 3; at < pixels.length; at += 4) if (pixels[at] > 0) now += 1;
       lit = Math.max(lit, now);
     }, canvas);
-    expect(lit).toBeGreaterThan(100);
-
-    // Silt's sieve drips once a second, so a full tray takes minutes to empty.
-    if (toy.id !== "silt") {
-      await advance(30_000);
-      expect(vi.getTimerCount()).toBe(0);
+    if (toy.size === 160) {
+      expect(lit).toBeGreaterThan(100);
+      // Silt's sieve drips once a second, so a full tray takes minutes to empty.
+      if (toy.id !== "silt") {
+        await advance(30_000);
+        expect(vi.getTimerCount()).toBe(0);
+      }
     }
 
     stop();

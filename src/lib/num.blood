@@ -6,7 +6,7 @@ pub const PI: f64 = 3.141592653589793
 
 pub extern service Page {
     fn random() -> f64 = "page_random"
-    /// 0xRRGGBB for any CSS colour.
+    fn randoms(mut into: [f64]) = "page_randoms"
     fn colour(css: [u8]) -> u32 = "page_colour"
     fn say(text: [u8]) = "page_say"
 }
@@ -14,8 +14,7 @@ pub extern service Page {
 pub fn clamp(value: f64, low: f64, high: f64) -> f64 { std.f64.min(high, std.f64.max(low, value)) }
 
 /// `Math.round`: a tie goes up, not away from zero.
-@inline
-pub fn round(x: f64) -> f64 {
+@inline pub fn round(x: f64) -> f64 {
     let whole = std.f64.floor(x)
     if x - whole >= 0.5 { whole + 1.0 } else { whole }
 }
@@ -26,24 +25,24 @@ pub fn ceil(x: f64) -> i64 { std.f64.ceil(x).to_i64() }
 
 pub fn sign(x: f64) -> f64 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }
 
+@inline @overflow(wrap) pub fn whole(x: f64) -> u64 { (x + ROUNDER).to_bits() & 0x7fffffff }
+
 /// How a `Uint8ClampedArray` stores a number.
-@inline
-pub fn byte(x: f64) -> u8 { std.f64.round_ties_even(x).to_u8() }
+@inline pub fn byte(x: f64) -> u8 { if !(x > 0.0) { 0 } else if x >= 255.0 { 255 } else { (x + ROUNDER).to_bits().to_u8() } }
+
+// Adding this leaves a number's whole part in its low bits, without a slow conversion.
+pub const ROUNDER: f64 = 6755399441055744.0
 
 pub fn low(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
 pub fn high(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
 
-pub fn text(x: f64) -> str {
-    if x == std.f64.trunc(x) && x.abs() < 1e15 { "${x.to_i64()}" } else { "$x" }
-}
+pub fn text(x: f64) -> str { if x == std.f64.trunc(x) && x.abs() < 1e15 { "${x.to_i64()}" } else { "$x" } }
 
 /// `Math.hypot` as V8 sums it, a bit apart from the plain root in one of three.
 pub fn hypot(x: f64, y: f64) -> f64 {
     let most = std.f64.max(x.abs(), y.abs())
     if most == 0.0 { return 0.0 }
-    let first = x.abs() / most * (x.abs() / most)
-    let second = y.abs() / most * (y.abs() / most)
-    std.f64.sqrt(first + second) * most
+    std.f64.sqrt(x.abs() / most * (x.abs() / most) + y.abs() / most * (y.abs() / most)) * most
 }
 
 @derive(Copy)
@@ -56,4 +55,19 @@ pub fn Dice.roll(mut dice: Dice) -> f64 {
     t = (t ^ (t >> 15)) * (t | 1)
     t = t ^ (t + (t ^ (t >> 7)) * (t | 61))
     (t ^ (t >> 14)).to_f64() / 4294967296.0
+}
+
+/// `Math.random` fetched in batches, as each call out to the page costs more than the number does.
+pub struct Luck { rolls: Vec<f64> = [], at: u64 = 0 }
+
+@inline pub fn Luck.roll(mut l: Luck) -> f64 needs { Page } {
+    if l.at >= l.rolls.len() { l.refill() }
+    l.at += 1
+    l.rolls[l.at - 1]
+}
+
+@inline(never) priv fn Luck.refill(mut l: Luck) needs { Page } {
+    if l.rolls.len() == 0 { l.rolls = Vec.filled(512, 0.0) }
+    Page.randoms(mut l.rolls)
+    l.at = 0
 }

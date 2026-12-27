@@ -7,9 +7,7 @@ pub struct Terrain { level: f64, relief: f64 }
 pub const HORIZON: Terrain = Terrain { level: 12.0, relief: 5.0 }
 pub const PEAKS: Terrain = Terrain { level: 19.0, relief: 9.0 }
 
-pub fn Noise.mottle(n: Noise, x: f64, y: f64) -> f64 {
-    (n.at(x / 15.0, y / 15.0) + 0.5 * n.at(x / 6.0 + 99.0, y / 6.0)) / 1.5
-}
+pub fn Noise.mottle(n: Noise, x: f64, y: f64) -> f64 { (n.at(x / 15.0, y / 15.0) + 0.5 * n.at(x / 6.0 + 99.0, y / 6.0)) / 1.5 }
 
 @overflow(wrap)
 pub fn landscape(seed: u32, land: Terrain, columns: u64, rows: u64, scale: f64, mut cells: [f32]) {

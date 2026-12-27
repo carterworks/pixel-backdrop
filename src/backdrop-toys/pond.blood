@@ -31,10 +31,8 @@ pub struct Pond {
     heights: Vec<f32>
     previous: Vec<f32>
     // Outside this box both buffers are exactly zero, so the wave and the paint skip it.
-    min_x: i64
-    max_x: i64 = -1
-    min_y: i64
-    max_y: i64 = -1
+    wet: Bounds
+    inside: Bounds
     tap: Option<Tap> = .None
     seen: Option<Point> = .None
     held: bool = false
@@ -55,35 +53,31 @@ pub fn Pond.new(size: Size, visible: Cells, clock: f64) -> Pond {
         scale,
         damping: std.f64.pow(DAMPING_PER_FRAME, 1.0 / scale),
         pace: Pace { step: STEP_MS / scale, most: 100.0 },
-        heights: Vec.filled(size.area(), 0.0),
-        previous: Vec.filled(size.area(), 0.0),
-        min_x: size.columns(),
-        min_y: size.rows(),
+        // One to spare, as cells are painted in pairs and a row can have an odd number.
+        heights: Vec.filled(size.area() + 1, 0.0),
+        previous: Vec.filled(size.area() + 1, 0.0),
+        wet: Bounds.none(size),
+        inside: Bounds { left: 1, top: 1, right: size.columns() - 2, bottom: size.rows() - 2 },
         last_input: clock,
         visible,
     }
 }
 
-@overflow(wrap)
 priv fn Pond.poke(mut p: Pond, x: f64, y: f64, radius: f64, amount: f64) {
-    let width = p.size.columns()
-    let rows = p.size.rows()
     let reach = backdrop.ceil(radius)
     let at_x = backdrop.nearest(x)
     let at_y = backdrop.nearest(y)
-    p.min_x = backdrop.high(1, backdrop.low(p.min_x, at_x - reach))
-    p.max_x = backdrop.low(width - 2, backdrop.high(p.max_x, at_x + reach))
-    p.min_y = backdrop.high(1, backdrop.low(p.min_y, at_y - reach))
-    p.max_y = backdrop.low(rows - 2, backdrop.high(p.max_y, at_y + reach))
+    p.wet.add(at_x - reach, at_y - reach)
+    p.wet.add(at_x + reach, at_y + reach)
+    p.wet = p.wet.spread(0, p.inside)
     p.flat = false
     for dy in -reach..reach + 1 {
         for dx in -reach..reach + 1 {
             let cx = at_x + dx
             let cy = at_y + dy
-            if cx < 1 || cy < 1 || cx >= width - 1 || cy >= rows - 1 { continue }
             let distance = backdrop.hypot(dx.to_f64(), dy.to_f64())
-            if distance > radius { continue }
-            let i = (cy * width + cx).to_u64()
+            if distance > radius || !p.inside.has(cx, cy) { continue }
+            let i = (cy * p.size.columns() + cx).to_u64()
             let push = amount * (std.f64.cos(distance / radius * backdrop.PI) * 0.5 + 0.5)
             p.heights[i] = (p.heights[i].to_f64() + push).to_f32()
         }
@@ -101,44 +95,48 @@ priv fn Pond.stroke(mut p: Pond, from: Point, to: Point, poke: Poke) {
     p.carry = spacing - (at - length)
 }
 
-@overflow(wrap)
 priv fn Pond.wave(mut p: Pond) {
-    p.min_x = backdrop.high(1, p.min_x - 1)
-    p.max_x = backdrop.low(p.size.columns() - 2, p.max_x + 1)
-    p.min_y = backdrop.high(1, p.min_y - 1)
-    p.max_y = backdrop.low(p.size.rows() - 2, p.max_y + 1)
+    p.wet = p.wet.spread(1, p.inside)
     let width = p.size.width
-    let peak: f64 = 0.0
-    for y in p.min_y..p.max_y + 1 {
-        let row = y.to_u64() * width
-        for x in p.min_x..p.max_x + 1 {
-            let i = row + x.to_u64()
-            let around = p.heights[i - 1].to_f64() + p.heights[i + 1].to_f64() + p.heights[i - width].to_f64() + p.heights[i + width].to_f64()
-            let value = (around * 0.5 - p.previous[i].to_f64()) * p.damping
-            p.previous[i] = value.to_f32()
-            if value.abs() > peak { peak = value.abs() }
-        }
+    let count = backdrop.high(0, p.wet.right + 1 - p.wet.left).to_u64()
+    p.peak = 0.0
+    for y in p.wet.top..p.wet.bottom + 1 {
+        let i = y.to_u64() * width + p.wet.left.to_u64()
+        p.peak = std.f64.max(p.peak, wave_row(p.heights, mut p.previous, i, count, width, p.damping))
     }
     std.mem.swap(mut p.heights, mut p.previous)
-    p.peak = peak
 }
 
-@overflow(wrap)
+@inline(never) @overflow(wrap) priv fn wave_row(heights: [f32], mut previous: [f32], i: u64, count: u64, width: u64, damping: f64) -> f64 {
+    let peak = backdrop.both(0.0)
+    for k in 0..(count + 1) / 2 {
+        let at = i + k * 2
+        let around = backdrop.two(heights, at - 1) + backdrop.two(heights, at + 1) + backdrop.two(heights, at - width) + backdrop.two(heights, at + width)
+        let value = (around * backdrop.both(0.5) - backdrop.two(previous, at)) * backdrop.both(damping)
+        if k * 2 + 1 == count { value = backdrop.pair(value.lane(0), 0.0) }
+        backdrop.put_two(mut previous, at, value)
+        peak = std.simd.f64x2.max(peak, backdrop.abs_two(value))
+    }
+    peak.reduce_max()
+}
+
 priv fn Pond.paint(p: Pond, mut pixels: [u8]) {
+    let shades: [u32; 8] = [0; 8]
+    for k in 1..7 { shades[k] = backdrop.white(backdrop.byte(k.to_f64() * 255.0 / SHADES)) }
     let width = p.size.width
-    for y in backdrop.high(1, p.min_y - 1)..backdrop.low(p.size.rows() - 2, p.max_y + 1) + 1 {
-        let row = y.to_u64() * width
-        for x in backdrop.high(1, p.min_x - 1)..backdrop.low(p.size.columns() - 2, p.max_x + 1) + 1 {
-            let i = row + x.to_u64()
-            let slope = p.heights[i - 1 - width].to_f64() - p.heights[i + 1 + width].to_f64()
-            let level = backdrop.clamp(slope * 0.9 + p.heights[i].to_f64().abs() * 0.25, 0.0, 1.0)
-            let shade = backdrop.round(level * SHADES)
-            let white: u8 = if shade > 0.0 { 255 } else { 0 }
-            pixels[i * 4] = white
-            pixels[i * 4 + 1] = white
-            pixels[i * 4 + 2] = white
-            pixels[i * 4 + 3] = backdrop.byte(shade * 255.0 / SHADES)
-        }
+    let box = p.wet.spread(1, p.inside)
+    let count = backdrop.high(0, box.right + 1 - box.left).to_u64()
+    for y in box.top..box.bottom + 1 { paint_waves(p.heights, mut pixels, y.to_u64() * width + box.left.to_u64(), count, width, shades) }
+}
+
+@inline(never) @overflow(wrap) priv fn paint_waves(heights: [f32], mut pixels: [u8], i: u64, count: u64, width: u64, shades: [u32; 8]) {
+    for k in 0..(count + 1) / 2 {
+        let at = i + k * 2
+        let slope = backdrop.two(heights, at - 1 - width) - backdrop.two(heights, at + 1 + width)
+        let level = slope * backdrop.both(0.9) + backdrop.abs_two(backdrop.two(heights, at)) * backdrop.both(0.25)
+        let shade = backdrop.whole_two(backdrop.floor_two(std.simd.f64x2.clamp(level, 0.0, 1.0) * backdrop.both(SHADES) + backdrop.both(0.5)))
+        backdrop.put_pixel(mut pixels, at, shades[(shade.0 & 7).to_u64()])
+        if k * 2 + 1 < count { backdrop.put_pixel(mut pixels, at + 1, shades[(shade.1 & 7).to_u64()]) }
     }
 }
 
@@ -153,7 +151,6 @@ pub fn Pond.frame(mut p: Pond, now: f64, mut pixels: [u8]) -> u32 needs { backdr
         p.poke(x, y, RAIN.radius * p.scale, RAIN.amount)
         p.next_rain = now + RAIN_GAP_MS + backdrop.Page.random() * RAIN_SPREAD_MS
     }
-    let dirty = p.max_x >= 0
     let steps = p.pace.due(now)
     for _ in 0..steps { p.wave() }
     if steps > 0 { p.flat = p.peak < FLAT }
@@ -163,14 +160,11 @@ pub fn Pond.frame(mut p: Pond, now: f64, mut pixels: [u8]) -> u32 needs { backdr
         p.lit = true
         return WAKE | PUT
     }
-    if dirty {
+    if p.wet.right >= 0 {
         std.slice.fill(mut p.heights, 0.0)
         std.slice.fill(mut p.previous, 0.0)
     }
-    p.min_x = p.size.columns()
-    p.min_y = p.size.rows()
-    p.max_x = -1
-    p.max_y = -1
+    p.wet = Bounds.none(p.size)
     let asks: u32 = 0
     if p.lit {
         std.slice.fill(mut pixels, 0)

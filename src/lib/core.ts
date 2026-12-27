@@ -47,6 +47,10 @@ export class Core {
   constructor() {
     const env = {
       page_random: () => Math.random(),
+      page_randoms: (address: number, count: number) => {
+        const into = new Float64Array(this.run.memory.buffer, address >>> 0, count);
+        for (let i = 0; i < count; i++) into[i] = Math.random();
+      },
       page_colour: (...css: Slice) => colour(this.#text(css)),
       page_say: (...words: Slice) => {
         this.#said.push(this.#text(words));

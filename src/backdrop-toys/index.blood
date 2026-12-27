@@ -81,13 +81,8 @@ pub fn frame(kind: u32, toy: u64, now: f64, clock: f64, mut pixels: [u8]) -> u32
 
 @export("pb_toy_hear")
 pub fn hear(kind: u32, toy: u64, what: u32, x: f64, y: f64, touch: bool, clock: f64) -> u32 {
-    let did: Kind = match what {
-        0 => .Move,
-        1 => .Down,
-        2 => .Lift,
-        _ => .Leave,
-    }
-    let e = Event { kind: did, x, y, touch, clock }
+    let kinds: [Kind; 4] = [.Move, .Down, .Lift, .Leave]
+    let e = Event { kind: kinds[what.to_u64()], x, y, touch, clock }
     match kind {
         0 => std.hot.with_box_mut<Shimmer, u32>(toy) { t => t.hear(e) },
         1 => std.hot.with_box_mut<Pond, u32>(toy) { t => t.hear(e) },

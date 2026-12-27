@@ -31,7 +31,6 @@ const DEFAULT_HEIGHT = 64;
 
 const SIXTY_HZ_FRAME_MS = 1000 / 60;
 
-// What `pb_panel_due` finds to run, and how soon `pb_panel_run` needs the next present.
 const PASSES = 1;
 const DISSOLVING = 2;
 const IDLE = 1;

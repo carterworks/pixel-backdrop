@@ -220,15 +220,14 @@ priv fn Mote.step(mut m: Mote) {
     }
 }
 
-@overflow(wrap)
-priv fn Mote.stamp(m: Mote, x: f64, y: f64, value: f64, overwrite: bool, mut pixels: [u8]) {
+@inline(never) @overflow(wrap) priv fn Mote.stamp(m: Mote, x: f64, y: f64, value: f64, overwrite: bool, mut pixels: [u8]) {
     let left = backdrop.nearest(x) * m.block
     let top = backdrop.nearest(y) * m.block
     let alpha = backdrop.byte(backdrop.round(value * 255.0))
     for cy in backdrop.high(0, top)..backdrop.low(m.size.rows(), top + m.block) {
         for cx in backdrop.high(0, left)..backdrop.low(m.size.columns(), left + m.block) {
-            let i = (cy * m.size.columns() + cx).to_u64() * 4
-            if overwrite || pixels[i + 3] < alpha { paint_white(mut pixels, i, alpha) }
+            let i = (cy * m.size.columns() + cx).to_u64()
+            if overwrite || pixels[i * 4 + 3] < alpha { backdrop.put_pixel(mut pixels, i, backdrop.white(alpha)) }
         }
     }
 }

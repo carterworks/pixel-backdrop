@@ -13,7 +13,6 @@ pub fn Still.new(size: Size, scene: Scene, visible: Cells) -> Still needs { back
     Still { size, scene, seed: (backdrop.Page.random() * 4294967296.0).to_u32(), visible }
 }
 
-@overflow(wrap)
 pub fn Still.frame(s: Still, mut pixels: [u8]) -> u32 {
     std.slice.fill(mut pixels, 0)
     let left = backdrop.cell(s.visible.left).to_u64()
@@ -29,8 +28,7 @@ pub fn Still.frame(s: Still, mut pixels: [u8]) -> u32 {
     }
     for y in 0..rows {
         for x in 0..columns {
-            let alpha = backdrop.byte(cells[y * columns + x].to_f64() * 255.0)
-            paint_white(mut pixels, ((y + top) * s.size.width + x + left) * 4, alpha)
+            backdrop.put_pixel(mut pixels, (y + top) * s.size.width + x + left, backdrop.white(backdrop.byte(cells[y * columns + x].to_f64() * 255.0)))
         }
     }
     PUT

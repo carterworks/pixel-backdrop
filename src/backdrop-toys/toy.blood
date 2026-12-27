@@ -26,6 +26,14 @@ pub fn Bounds.add(mut b: Bounds, x: i64, y: i64) {
     b.right = backdrop.high(b.right, x)
     b.bottom = backdrop.high(b.bottom, y)
 }
+pub fn Bounds.spread(b: Bounds, by: i64, limit: Bounds) -> Bounds {
+    Bounds {
+        left: backdrop.high(limit.left, b.left - by),
+        top: backdrop.high(limit.top, b.top - by),
+        right: backdrop.low(limit.right, b.right + by),
+        bottom: backdrop.low(limit.bottom, b.bottom + by),
+    }
+}
 pub fn Bounds.has(b: Bounds, x: i64, y: i64) -> bool { x >= b.left && x <= b.right && y >= b.top && y <= b.bottom }
 
 @derive(Copy, Eq)
@@ -46,7 +54,6 @@ pub fn Size.area(s: Size) -> u64 { s.width * s.height }
 pub fn Size.columns(s: Size) -> i64 { s.width.to_i64() }
 pub fn Size.rows(s: Size) -> i64 { s.height.to_i64() }
 pub fn Size.scale(s: Size) -> f64 { s.width.to_f64() / 80.0 }
-/// A cell drawn at `px` on a 1440-pixel-wide page, in cells here.
 pub fn Size.cell(s: Size, px: f64) -> f64 { px * s.width.to_f64() / 1440.0 }
 
 /// Steps at a fixed rate whatever the display's, and never replays more than `most`, as after a hidden tab.
@@ -65,6 +72,8 @@ pub fn Pace.due(mut p: Pace, now: f64) -> u64 {
 }
 
 pub fn Pace.restart(mut p: Pace) { p.last = .None }
+
+pub fn glide(since: f64, hold: f64, out: f64) -> f64 { 0.5 + 0.5 * std.f64.cos(backdrop.PI * backdrop.clamp((since - hold) / out, 0.0, 1.0)) }
 
 pub struct Line {
     priv x: i64
@@ -99,16 +108,6 @@ pub fn Line.next(mut l: Line) -> Option<(i64, i64)> {
     .Some(at)
 }
 
-@inline
-pub fn paint_white(mut pixels: [u8], i: u64, alpha: u8) {
-    pixels[i] = 255
-    pixels[i + 1] = 255
-    pixels[i + 2] = 255
-    pixels[i + 3] = alpha
-}
-
-@inline
-pub fn plot(mut pixels: [u8], cell: u64, opacity: f64) {
-    let i = cell * 4
-    if opacity > pixels[i + 3].to_f64() { paint_white(mut pixels, i, backdrop.byte(opacity)) }
+@inline pub fn plot(mut pixels: [u8], cell: u64, opacity: f64) {
+    if opacity > pixels[cell * 4 + 3].to_f64() { backdrop.put_pixel(mut pixels, cell, backdrop.white(backdrop.byte(opacity))) }
 }
