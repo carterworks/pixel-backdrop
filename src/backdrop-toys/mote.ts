@@ -8,6 +8,7 @@ import {
   type CellRect,
   type Point,
   type Toy,
+  listen,
 } from "./toy.ts";
 
 const STAND = [
@@ -28,15 +29,8 @@ const TUFTS = [3, 4, 11, 19, 20, 27, 34, 35, 43, 51, 52, 59, 66, 67, 75];
 const TUFT_PERIOD = 80;
 
 const SPRITE_HALF_WIDTH = 4;
-/** Keeps the sprite's whole body, not only its centre, inside the visible span. */
 const EDGE_MARGIN = SPRITE_HALF_WIDTH + 1;
-/**
- * The pixel pitch the sprite was drawn for, from the gallery's ~9 px cells. A
- * sprite pixel is a square of whole cells that wide, so the critter keeps its
- * on-screen size on a denser grid; it is 1 cell per sprite pixel at 160 columns.
- */
 const SPRITE_CELL_PX = 9;
-/** Sprite pixels between the ground line and the bottom of the viewport. */
 const GROUND_INSET = 7;
 
 const MAX_CRUMBS = 6;
@@ -49,17 +43,11 @@ const RUBS_TO_DELIGHT = 4;
 const LONELY_MS = 7000;
 const DROWSY_STEPS = 120;
 const STEP_MS = 1000 / 60;
-/** A tab that was hidden resumes with a few steps, not the whole gap. */
 const MAX_OWED_MS = 5 * STEP_MS;
-/** One 140-step breath: the sleeper freezes inhaled, and a toy switch settles in about 4 s. */
 const NAP_BREATH_STEPS = 140;
 const BLINK_PERIOD_MS = 3400;
 const BLINK_MS = 130;
 
-/**
- * Where the critter can stand. Crumbs land inside it too, so a crumb can never
- * be somewhere the critter cannot walk.
- */
 function reach({ left, right }: CellRect, into: { min: number; max: number }) {
   into.min = left + EDGE_MARGIN;
   into.max = Math.max(into.min, right - EDGE_MARGIN);
@@ -74,15 +62,6 @@ type Crumb = {
 };
 type Floater = { glyph: string[]; x: number; y: number; life: number };
 
-/**
- * A small critter on the bottom edge of the viewport. It naps curled up, wakes
- * to a tap, follows the pointer, delights in being rubbed, and walks to any
- * crumb a tap tosses. Left alone it dozes off again, and the sleeper stops
- * asking for frames once its last z has floated away.
- *
- * It is simulated in fixed 60 Hz steps, so its pace does not depend on the
- * display, and drawn white by alpha into its own image data.
- */
 export const mote: Toy = {
   id: "mote",
   label: "Mote",
@@ -154,7 +133,6 @@ export const mote: Toy = {
     const float = (glyph: string[], x: number, y: number) =>
       floaters.push({ glyph, x, y, life: 150 });
     const heart = () => float(HEART, critter.x - 2, top() - 6);
-    // Impulses added mid-air stack, so a hop only starts from the ground.
     const startHop = (vy: number) => {
       if (critter.hop === 0 && critter.vy === 0) critter.vy = vy;
     };
@@ -201,7 +179,6 @@ export const mote: Toy = {
       paint(x, y, value, false);
     const set = (x: number, y: number, value: number) =>
       paint(x, y, value, true);
-    /** One row can be swapped for another so animation frames need no copy. */
     const sprite = (
       glyph: string[],
       x: number,
@@ -244,9 +221,7 @@ export const mote: Toy = {
       }
     };
 
-    const step = () => {
-      if (pressed) tap();
-
+    const feelRubs = () => {
       if (!critter.asleep && pointer !== undefined && over(pointer)) {
         const dir = Math.sign(pointer.x - (seenPointerX ?? pointer.x));
         if (dir !== 0 && dir !== critter.lastDir) {
@@ -264,8 +239,9 @@ export const mote: Toy = {
         critter.happy -= 1;
         if (critter.happy % 30 === 29) heart();
       }
-      if (critter.startle > 0) critter.startle -= 1;
+    };
 
+    const dropCrumbs = () => {
       for (let i = crumbs.length - 1; i >= 0; i -= 1) {
         const crumb = crumbs[i];
         crumb.x = clamp(crumb.x, bounds.min, bounds.max);
@@ -279,53 +255,64 @@ export const mote: Toy = {
           crumbs.splice(i, 1);
         }
       }
+    };
 
-      if (critter.asleep) {
-        if (critter.breath < NAP_BREATH_STEPS) {
-          critter.breath += 1;
-          if (critter.breath % 110 === 0) {
-            float(ZED, critter.x + 2, top() - 4);
-          }
+    const breathe = () => {
+      if (critter.breath < NAP_BREATH_STEPS) {
+        critter.breath += 1;
+        if (critter.breath % 110 === 0) {
+          float(ZED, critter.x + 2, top() - 4);
         }
-      } else {
-        let crumb: Crumb | undefined;
-        for (const c of crumbs) {
-          if (
-            c.y >= ground - 1 &&
-            c.patience > 0 &&
-            (!crumb ||
-              Math.abs(c.x - critter.x) < Math.abs(crumb.x - critter.x))
-          ) {
-            crumb = c;
-          }
-        }
-        const target =
-          crumb?.x ?? (pointer && clamp(pointer.x, bounds.min, bounds.max));
-        if (
-          target !== undefined &&
-          Math.abs(target - critter.x) > ARRIVE_DISTANCE
-        ) {
-          critter.face = Math.sign(target - critter.x);
-          critter.x +=
-            critter.face * (critter.happy > 0 || crumb ? 0.28 : 0.18);
-          critter.walk += 1;
-        } else {
-          critter.walk = 0;
-          critter.face = pointer
-            ? Math.sign(Math.round(pointer.x - critter.x))
-            : 0;
-        }
-        if (crumb && Math.abs(crumb.x - critter.x) < EAT_DISTANCE) {
-          crumbs.splice(crumbs.indexOf(crumb), 1);
-          critter.happy = Math.max(critter.happy, 60);
-          startHop(-0.6);
-          heart();
-        }
-        const settled = crumbs.length === 0 && critter.happy <= 0;
-        critter.drowsy =
-          now - lastInputAt > LONELY_MS && settled ? critter.drowsy + 1 : 0;
-        if (critter.drowsy > DROWSY_STEPS) nap();
       }
+    };
+
+    const roam = () => {
+      let crumb: Crumb | undefined;
+      for (const c of crumbs) {
+        if (
+          c.y >= ground - 1 &&
+          c.patience > 0 &&
+          (!crumb ||
+            Math.abs(c.x - critter.x) < Math.abs(crumb.x - critter.x))
+        ) {
+          crumb = c;
+        }
+      }
+      const target =
+        crumb?.x ?? (pointer && clamp(pointer.x, bounds.min, bounds.max));
+      if (
+        target !== undefined &&
+        Math.abs(target - critter.x) > ARRIVE_DISTANCE
+      ) {
+        critter.face = Math.sign(target - critter.x);
+        critter.x +=
+          critter.face * (critter.happy > 0 || crumb ? 0.28 : 0.18);
+        critter.walk += 1;
+      } else {
+        critter.walk = 0;
+        critter.face = pointer
+          ? Math.sign(Math.round(pointer.x - critter.x))
+          : 0;
+      }
+      if (crumb && Math.abs(crumb.x - critter.x) < EAT_DISTANCE) {
+        crumbs.splice(crumbs.indexOf(crumb), 1);
+        critter.happy = Math.max(critter.happy, 60);
+        startHop(-0.6);
+        heart();
+      }
+      const settled = crumbs.length === 0 && critter.happy <= 0;
+      critter.drowsy =
+        now - lastInputAt > LONELY_MS && settled ? critter.drowsy + 1 : 0;
+      if (critter.drowsy > DROWSY_STEPS) nap();
+    };
+
+    const step = () => {
+      if (pressed) tap();
+      feelRubs();
+      if (critter.startle > 0) critter.startle -= 1;
+      dropCrumbs();
+      if (critter.asleep) breathe();
+      else roam();
 
       critter.x = clamp(critter.x, bounds.min, bounds.max);
       if (critter.hop < 0 || critter.vy < 0) {
@@ -388,7 +375,6 @@ export const mote: Toy = {
       context.putImageData(image, 0, 0);
     };
 
-    // An awake critter keeps stepping: that is how it runs down to its nap.
     const moving = () =>
       pressed ||
       !critter.asleep ||
@@ -442,18 +428,17 @@ export const mote: Toy = {
     };
 
     layout();
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      move: onMove,
+      down: onDown,
+      lift: onLift,
+      leave: onLeave,
+      resize: onResize,
+    });
     loop.wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       loop.stop();
     };
   },

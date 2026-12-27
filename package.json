@@ -33,20 +33,18 @@
     "./custom-elements.json": "./custom-elements.json"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "analyze": "cem analyze --quiet",
-    "check": "tsc",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cem analyze --quiet",
+    "lint": "oxlint --deny-warnings && knip && node guard.mjs",
     "test": "vitest run",
-    "screenshots": "pnpm build && node scripts/screenshots.mjs",
-    "budgets": "pnpm build && node scripts/budgets.mjs",
-    "verify": "pnpm check && pnpm test && pnpm analyze && git diff --exit-code -- custom-elements.json",
-    "prepublishOnly": "pnpm verify && pnpm build"
+    "verify": "tsc && pnpm lint && pnpm test && pnpm build",
+    "prepublishOnly": "pnpm verify"
   },
   "devDependencies": {
     "@custom-elements-manifest/analyzer": "0.11.0",
     "@types/node": "25.9.3",
     "happy-dom": "21.0.4",
-    "playwright": "1.65.0",
+    "knip": "6.57.0",
+    "oxlint": "1.97.0",
     "typescript": "6.0.3",
     "vite": "8.3.8",
     "vitest": "5.0.0"

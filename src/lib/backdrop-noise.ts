@@ -1,17 +1,11 @@
-/**
- * A small 2D simplex noise, after Stefan Gustavson's public-domain reference.
- * Simplex is preferred over Perlin here: it has no axis-aligned directional
- * artifacts, so the field reads as organic rather than gridded.
- */
+// 2D simplex noise, after Stefan Gustavson's public-domain reference.
 const F2 = 0.5 * (Math.sqrt(3) - 1);
 const G2 = (3 - Math.sqrt(3)) / 6;
-/** Twelve gradients, flattened to two components each. */
 const GRADIENTS = [
   1, 1, -1, 1, 1, -1, -1, -1, 1, 0, -1, 0, 1, 0, -1, 0, 0, 1, 0, -1, 0, 1, 0,
   -1,
 ];
 
-/** A tiny deterministic PRNG, so the noise field is stable across reloads. */
 export function mulberry32(seed: number) {
   let state = seed >>> 0;
   return () => {
@@ -25,14 +19,10 @@ export function mulberry32(seed: number) {
 
 export const NOISE_SEED = 0x9e3779b9;
 
-/**
- * Simplex is exactly zero on integer lattice points, so sample off-lattice:
- * without this a 1-pixel feature size would flatten to a constant.
- */
+// Simplex is zero on integer lattice points, so sample off-lattice.
 export const NOISE_OFFSET_X = 12.9898;
 export const NOISE_OFFSET_Y = 78.233;
 
-/** Build a seeded 2D simplex field, returning values in [-1, 1]. */
 export function makeNoise2D(seed: number): (x: number, y: number) => number {
   const random = mulberry32(seed);
   const source = new Uint8Array(256);
@@ -98,14 +88,7 @@ export function makeNoise2D(seed: number): (x: number, y: number) => number {
   };
 }
 
-/**
- * A noise layer over a `columns` × `rows` field that samples `noise` only every
- * `step` cells along each axis and fills between bilinearly. Smooth noise
- * barely bends over a few cells, so this costs about 1/step² of sampling every
- * cell for a near-identical layer. Each call raises every cell to `amount`
- * times the noise mapped to 0–1, where that is brighter; cell (x, y) samples
- * the noise at `(x * frequency + offsetX, y * frequency + offsetY)`.
- */
+// Samples every `step` cells and fills between: near-identical for 1/step² of the cost.
 export function makeCoarseNoise(
   noise: (x: number, y: number) => number,
   columns: number,
@@ -136,8 +119,6 @@ export function makeCoarseNoise(
       }
     }
 
-    // The last row and column land on a sample exactly, so they reuse it
-    // rather than read past the lattice.
     for (let y = 0, i = 0; y < rows; y += 1) {
       const ly = Math.floor(y / step);
       const fy = y / step - ly;

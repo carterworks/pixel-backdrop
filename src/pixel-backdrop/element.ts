@@ -20,21 +20,6 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const PLAIN: BackdropDisplay = { base: "#ffffff", ink: "#000000" };
 
 /**
- * `<pixel-backdrop>` fills the viewport with a live `<emulated-canvas>`, its
- * child, and runs a backdrop toy on it. The toy only draws on the canvas and
- * listens to it, as it would on any canvas; the element picks the toy, styles
- * the canvas (the display's palette, the drifting noise, the dissolve between
- * toys), and passes it the pointer. The layer is fixed and non-interactive,
- * so the page above it paints its own solid panels over the result. Its
- * layout is `pixel-backdrop.css`, which also holds the knobs' defaults; a
- * page overrides them on its own `:root`.
- *
- * The element owns its render knobs, which `configure()` can tweak live.
- * `resolveLook` turns them, the toy's look and the display into the
- * `<emulated-canvas>`'s `data-*` attributes, its public API, and the
- * properties the backdrop's stylesheet reads. Under reduced motion it runs
- * no toy.
- *
  * @summary A fixed, viewport-filling pixel grid that runs an interactive canvas toy.
  * @cssprop [--backdrop-enabled=true] - Whether the backdrop renders at all.
  * @cssprop [--backdrop-auto-fit=true] - Size the cells to cover the viewport; when `false`, `--backdrop-scale` is used as is.
@@ -52,16 +37,13 @@ export class PixelBackdrop extends HTMLElement {
   #tweaks: Partial<BackdropKnobs> = {};
   #display = PLAIN;
   #canvas?: EmulatedCanvas;
-  /** Waits for the canvas when the element is connected before its child is parsed. */
   #canvasObserver = new MutationObserver(() => this.#attach());
   #chosen = TOYS[0];
-  /** Stops the running toy and its pointer relay; set exactly while one runs. */
   #stopToy?: () => void;
 
   constructor() {
     super();
-    // A page may set the display before the element is defined, so its first
-    // frame is already in it; that own property would hide the accessor.
+    // Set before the element was defined, it is an own property that hides the accessor.
     if (Object.hasOwn(this, "display")) {
       const { display } = this;
       Reflect.deleteProperty(this, "display");
@@ -69,12 +51,6 @@ export class PixelBackdrop extends HTMLElement {
     }
   }
 
-  /**
-   * The screen the toys show on: its palette and, for a physical panel, its
-   * look. Set it before the element is defined, or before its canvas is
-   * attached, and the first frame is already in it; a change later restarts
-   * the canvas's passes when the palette differs.
-   */
   get display(): BackdropDisplay {
     return this.#display;
   }
@@ -84,20 +60,14 @@ export class PixelBackdrop extends HTMLElement {
     this.#apply();
   }
 
-  /** The id of the chosen toy, which is the incoming one mid-dissolve. */
   get toy(): string {
     return this.#chosen.id;
   }
 
-  /**
-   * The knobs in effect for the chosen toy on the display. A display's own
-   * ghost rise and fall are not among them.
-   */
   get knobs(): BackdropKnobs {
     return resolveKnobs(this.#state());
   }
 
-  /** A copy of the knobs set through `configure` since the last `reset`. */
   get tweaks(): Partial<BackdropKnobs> {
     return { ...this.#tweaks };
   }
@@ -128,14 +98,12 @@ export class PixelBackdrop extends HTMLElement {
     reducedMotion.removeEventListener("change", this.#onMotionChange);
   }
 
-  /** Merge a partial set of knobs, and repaint. */
   configure(partial: Partial<BackdropKnobs>) {
     this.#defaults ??= readDefaults();
     this.#tweaks = { ...this.#tweaks, ...partial };
     this.#repaint();
   }
 
-  /** Restore the defaults from the `--backdrop-*` custom properties, and drop every tweak. */
   reset() {
     this.#defaults = readDefaults();
     this.#tweaks = {};
@@ -148,18 +116,11 @@ export class PixelBackdrop extends HTMLElement {
     else this.#stop();
   }
 
-  /**
-   * Dissolve into a registered toy, starting it fresh; an unknown id is
-   * ignored, and so is the toy already chosen. A request while no toy runs
-   * (before the canvas exists, disabled, reduced motion) is remembered and
-   * starts when one can.
-   */
   setToy(id: string) {
     const toy = TOYS.find((candidate) => candidate.id === id);
     if (toy !== undefined) this.play(toy);
   }
 
-  /** Like `setToy` for a toy the registry does not list. */
   play(toy: Toy) {
     if (toy === this.#chosen) return;
     this.#chosen = toy;
@@ -189,29 +150,19 @@ export class PixelBackdrop extends HTMLElement {
     this.#stopToy = run(this.#chosen, canvas);
   }
 
-  /** The canvas goes manual too, so its fades and drift stop with the toy. */
   #stop() {
     this.#stopToy?.();
     this.#stopToy = undefined;
     if (this.#canvas !== undefined) this.#canvas.dataset.manual = "";
   }
 
-  /**
-   * Writes only what differs from the markup, as every write to the canvas
-   * reconfigures its passes and re-presents it. Comparing with the markup,
-   * not the last look, also repairs what anything else changed.
-   *
-   * The ghost would otherwise cross-fade the old palette through grey while
-   * the page colour changes at once, so a change of unlit colour starts the
-   * passes afresh. A new ink on the same screen, as a toy switch on a
-   * full-colour display brings, keeps its dissolve.
-   */
   #apply() {
     const canvas = this.#canvas;
     if (canvas === undefined) return;
     const look = resolveLook({ ...this.#state(), columns: canvas.width });
     const { paletteBase } = canvas.dataset;
     for (const [key, value] of Object.entries(look.data)) {
+      // Every write reconfigures the canvas's passes and re-presents it.
       if (canvas.dataset[key] === value) continue;
       if (value === undefined) delete canvas.dataset[key];
       else canvas.dataset[key] = value;
@@ -221,6 +172,7 @@ export class PixelBackdrop extends HTMLElement {
     for (const [name, on] of Object.entries(look.hostFlags)) {
       this.toggleAttribute(name, on);
     }
+    // The ghost would cross-fade the old palette through grey, so a new unlit colour starts afresh.
     const unlit = look.data.paletteBase ?? resolveKnobs(this.#state()).base;
     if (paletteBase !== undefined && paletteBase !== unlit) canvas.reset();
   }
@@ -231,12 +183,6 @@ export class PixelBackdrop extends HTMLElement {
   };
 }
 
-/**
- * Starts `toy` with the pointer relayed to it. A stopped backdrop draws
- * nothing, so a hold there would only block the page's scroll and selection
- * over an empty screen, which is why the relay waits for the toy to start.
- * It stops first, so the toy hears a hold's `pointercancel`.
- */
 function run(toy: Toy, canvas: EmulatedCanvas) {
   const stopToy = toy.start(canvas);
   const stopRelay = relayPointer(canvas);

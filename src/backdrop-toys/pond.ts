@@ -6,15 +6,13 @@ import {
   visibleCells,
   type Point,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/** The gallery tile this was tuned on; every length and speed scales from it. */
 const REFERENCE_CELLS = 64;
 const DAMPING_PER_FRAME = 0.985;
-/** Below this the paint rounds to nothing, so the surface counts as flat. */
 const FLAT = 0.04;
 const RAIN_AFTER_MS = 2500;
-/** Early enough that the last drop's ripples die before an owner's settle limit. */
 const RAIN_UNTIL_MS = 20_000;
 const RAIN_GAP_MS = 3000;
 const RAIN_SPREAD_MS = 3000;
@@ -23,25 +21,12 @@ const STONE = { radius: 2.6, amount: -6 };
 const RAIN = { radius: 1.3, amount: -1.5 };
 const HOVER = { radius: 1, amount: -0.25, spacing: 1 };
 const DRAG = { radius: 1.6, amount: -0.45, spacing: 1.5 };
-/** A press is a tap, which drops a stone, only if it lifts soon and barely moves. */
 const TAP_MS = 300;
 const TAP_SLOP = 1.5;
 const SHADES = 6;
-/** The wave steps per 60 Hz frame, so a faster display does not speed it up. */
 const FRAME_MS = 1000 / 60;
-/** A frame after a long pause, like a hidden tab, advances this much, not the whole gap. */
 const MAX_ADVANCE_MS = 100;
 
-/**
- * A ripple tank: a wave height field that spreads, bounces off the walls and
- * crosses itself. A tap drops a stone, a held drag pulls a wake, a hovering
- * pointer skims the surface, and rain falls once nobody has touched it.
- * Rain lasts a while after the last touch, then the pond is left to go still.
- *
- * It draws white on transparent, the wave's slope and height as alpha, into
- * its own image data put whole each frame. The loop sleeps once the surface
- * is flat, waking by timer for the next raindrop while the rain lasts.
- */
 export const pond: Toy = {
   id: "pond",
   label: "Still Pond",
@@ -51,9 +36,6 @@ export const pond: Toy = {
     const context = canvas.getContext("2d");
     if (context === null) return () => {};
     const { width, height: rows } = canvas;
-    // A bigger grid has more cells across the same screen: sizes grow with it,
-    // and the wave takes extra sub-steps per frame so it crosses the screen in
-    // the same time.
     const scale = width / REFERENCE_CELLS;
     const damping = DAMPING_PER_FRAME ** (1 / scale);
     const image = context.createImageData(width, rows);
@@ -61,9 +43,7 @@ export const pond: Toy = {
     const pace = fixedStep(FRAME_MS / scale, MAX_ADVANCE_MS);
     let peak = 0;
     let steps = 0;
-    // Everything outside this box is exactly zero in both buffers, so the wave
-    // and the paint skip it. It only grows (by a cell per wave step) until the
-    // surface goes flat, which keeps results identical to sweeping the grid.
+    // Outside this box both buffers are exactly zero, so the wave and the paint skip it.
     let minX = width;
     let maxX = -1;
     let minY = rows;
@@ -75,7 +55,6 @@ export const pond: Toy = {
     let hasSeen = false;
     let held = false;
     let nextRain = 0;
-    // A pond nobody has touched yet rains from its start.
     const arrivedAt = performance.now();
     let lastInputAt = arrivedAt;
     let flat = true;
@@ -103,10 +82,8 @@ export const pond: Toy = {
       }
     };
 
-    /** Distance walked since the last poke, so the spacing survives tiny steps. */
     let carry = 0;
 
-    /** Pokes at a fixed arc length, so the energy follows the path, not the event rate. */
     const stroke = (
       from: Point,
       to: Point,
@@ -226,7 +203,6 @@ export const pond: Toy = {
 
     const loop = frameLoop(draw);
 
-    /** Rests until the next raindrop is due, or for good once the rain is over. */
     const sleep = (now: number) => {
       const due = Math.max(rainFrom(), nextRain, now);
       if (due >= rainUntil()) return;
@@ -291,18 +267,17 @@ export const pond: Toy = {
       visible = visibleCells(canvas);
     };
 
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      down: onDown,
+      move: onMove,
+      lift: onLift,
+      leave: onLeave,
+      resize: onResize,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       loop.stop();
       clearTimeout(timer);
     };

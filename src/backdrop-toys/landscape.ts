@@ -5,7 +5,7 @@ import {
   landscape,
   PEAKS,
 } from "../lib/landscape.ts";
-import { TUNED_GRID, visibleCells, type Toy } from "./toy.ts";
+import { listen, TUNED_GRID, visibleCells, type Toy } from "./toy.ts";
 
 type Scene = (
   seed: number,
@@ -14,10 +14,6 @@ type Scene = (
   scale: number,
 ) => Grid;
 
-/**
- * A still scene on the bottom of the visible cells. Each start picks a new
- * one, which a resize redraws unchanged.
- */
 function still(id: string, label: string, colors: string[], scene: Scene): Toy {
   return {
     id,
@@ -44,14 +40,11 @@ function still(id: string, label: string, colors: string[], scene: Scene): Toy {
         context.putImageData(image, left, top);
       };
       draw();
-      const listening = new AbortController();
-      window.addEventListener("resize", draw, { signal: listening.signal });
-      return () => listening.abort();
+      return listen(canvas, { resize: draw });
     },
   };
 }
 
-/** The link previews' ranges. */
 export const peaks = still(
   "peaks",
   "Peaks",

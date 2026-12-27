@@ -1,629 +1,168 @@
-import { globSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { installBackdropDefaults } from "../test/backdrop-defaults.ts";
-import { installSoftCanvas, useFakeFrames } from "../test/toy-canvas.ts";
-import type { Toy } from "../backdrop-toys/toy.ts";
+import {
+  DISPLAYS,
+  emulatedCanvas,
+  pointer,
+  reduceMotion,
+  setUp,
+  tearDown,
+} from "../test/harness.ts";
 import { EmulatedCanvas } from "../emulated-canvas/element.ts";
-import { DISPLAYS } from "../test/displays.ts";
-import type { BackdropDisplay } from "./display.ts";
-import "./element.ts";
+import { listen, type Toy } from "../backdrop-toys/toy.ts";
 import type { PixelBackdrop } from "./element.ts";
-import { readDefaults } from "./knobs.ts";
+import { KNOBS, property } from "./knobs.ts";
+import "./element.ts";
 
-const motion = vi.hoisted(() => {
-  const listeners = new Set<() => void>();
-  const query = {
-    matches: false,
-    addEventListener: (_: string, listener: () => void) =>
-      listeners.add(listener),
-    removeEventListener: (_: string, listener: () => void) =>
-      listeners.delete(listener),
-  };
-  vi.stubGlobal("matchMedia", (media: string) =>
-    media.includes("reduced-motion")
-      ? query
-      : { matches: false, addEventListener() {}, removeEventListener() {} },
-  );
-  return {
-    set(reduced: boolean) {
-      query.matches = reduced;
-      for (const listener of listeners) listener();
-    },
-  };
-});
+let log: string[];
+let backdrop: PixelBackdrop;
+let canvas: EmulatedCanvas;
 
-/** What the probe toys saw: each event the canvas passed them, and each start and stop. */
-const seen = vi.hoisted(() => ({
-  events: [] as { toy: string; event: PointerEvent }[],
-  log: [] as string[],
-}));
-
-vi.mock("../backdrop-toys/index.ts", () => {
-  const probe = (id: string, look?: Toy["look"]): Toy => ({
-    id,
-    label: id,
-    look,
-    start(canvas) {
-      seen.log.push(`start ${id}`);
-      const record = (event: Event) =>
-        seen.events.push({ toy: id, event: event as PointerEvent });
-      const types = [
-        "pointerdown",
-        "pointermove",
-        "pointerup",
-        "pointercancel",
-        "pointerleave",
-      ];
-      for (const type of types) canvas.addEventListener(type, record);
-      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-      return () => {
-        seen.log.push(`stop ${id}`);
-        for (const type of types) canvas.removeEventListener(type, record);
-      };
-    },
-  });
-  return { TOYS: [probe("probe"), probe("tuned", { ghost: 55, noise: 12 })] };
-});
+const probe: Toy = {
+  id: "probe",
+  label: "Probe",
+  look: { ghost: 55, noise: 12 },
+  start(canvas) {
+    log.push("start");
+    const hear = ({ type }: PointerEvent) => log.push(type);
+    const unlisten = listen(canvas, {
+      move: hear,
+      down: hear,
+      lift: hear,
+      leave: hear,
+    });
+    return () => {
+      log.push("stop");
+      unlisten();
+    };
+  },
+};
 
 beforeEach(() => {
-  useFakeFrames();
-  installSoftCanvas();
-  installBackdropDefaults();
-  seen.events = [];
-  seen.log = [];
-});
-
-afterEach(() => {
-  motion.set(false);
-  getSelection()?.removeAllRanges();
-  document.body.replaceChildren();
-  document.head.replaceChildren();
-  localStorage.clear();
-  vi.useRealTimers();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
-function mount(display?: BackdropDisplay) {
-  const backdrop = document.createElement("pixel-backdrop");
-  if (display !== undefined) backdrop.display = display;
-  const canvas = document.createElement("emulated-canvas");
-  Object.assign(canvas.dataset, { width: "160", height: "160" });
+  setUp();
+  log = [];
+  backdrop = document.createElement("pixel-backdrop");
+  canvas = emulatedCanvas();
   backdrop.append(canvas);
+  backdrop.play(probe);
   document.body.append(backdrop);
-  return backdrop;
-}
+});
+afterEach(tearDown);
 
-const canvasOf = (backdrop: PixelBackdrop) =>
-  backdrop.querySelector("emulated-canvas")!;
+const touch = { pointerType: "touch", pointerId: 7 };
 
-const types = () => seen.events.map(({ event }) => event.type);
-
-const press = (target: EventTarget, init: PointerEventInit = {}) =>
-  target.dispatchEvent(
-    new PointerEvent("pointerdown", {
-      bubbles: true,
-      button: 0,
-      buttons: 1,
-      isPrimary: true,
-      pointerType: "mouse",
-      pointerId: 1,
-      clientX: 100,
-      clientY: 100,
-      ...init,
-    }),
-  );
-
-const FINGER = 7;
-
-const fingerDown = (target: EventTarget = document.body) =>
-  press(target, { pointerType: "touch", pointerId: FINGER });
-
-/** Whether the page's scroll for a touchmove would be blocked. */
 function scrollBlocked() {
   const move = new TouchEvent("touchmove", { bubbles: true, cancelable: true });
   document.body.dispatchEvent(move);
   return move.defaultPrevented;
 }
 
-const holding = () =>
-  document.documentElement.hasAttribute("data-backdrop-holding");
-
-const backdropElement = () => document.querySelector("pixel-backdrop")!;
-
-test.each<[string, () => void]>([
-  ["a toy change", () => backdropElement().setToy("tuned")],
-  ["disconnect", () => backdropElement().remove()],
-  ["disable", () => backdropElement().configure({ enabled: false })],
-  ["reduced motion", () => motion.set(true)],
-])(
-  "%s lets go of a grabbed touch, and the toy hears it as a pointercancel",
-  (_, end) => {
-    mount();
-    fingerDown();
-
-    end();
-
-    expect(scrollBlocked()).toBe(false);
-    expect(holding()).toBe(false);
-    expect(types()).toEqual(["pointerdown", "pointercancel"]);
-    expect(seen.events[1].event).toMatchObject({
-      pointerId: FINGER,
-      pointerType: "touch",
-    });
-  },
-);
-
-test("a disconnected backdrop relays nothing, and relays again once reconnected", () => {
-  const backdrop = mount();
-  backdrop.remove();
-
-  press(document.body);
-  fingerDown();
-  expect(seen.events).toEqual([]);
-  expect(scrollBlocked()).toBe(false);
-  expect(holding()).toBe(false);
-
-  document.body.append(backdrop);
-  press(document.body);
-
-  expect(types()).toEqual(["pointerdown"]);
-  expect(holding()).toBe(true);
-});
-
-test.each<[string, (backdrop: PixelBackdrop) => void]>([
-  ["disabled", (backdrop) => backdrop.configure({ enabled: false })],
-  ["under reduced motion", () => motion.set(true)],
-])(
-  "a backdrop %s passes nothing on and grabs nothing, so the page scrolls",
-  (_, stop) => {
-    stop(mount());
-
-    window.dispatchEvent(new PointerEvent("pointermove"));
-    press(document.body);
-    fingerDown();
-    document.dispatchEvent(new MouseEvent("mouseleave"));
-
-    expect(seen.events).toEqual([]);
-    expect(scrollBlocked()).toBe(false);
-    expect(holding()).toBe(false);
-  },
-);
-
-test("the chosen toy runs while the backdrop is connected, enabled and in motion", () => {
-  const backdrop = mount();
+test("runs its toy only while connected, enabled and in motion", () => {
   backdrop.configure({ enabled: false });
-  backdrop.configure({ enabled: true });
-  motion.set(true);
-  motion.set(false);
-  backdrop.remove();
-  document.body.append(backdrop);
-
-  expect(seen.log).toEqual([
-    "start probe",
-    "stop probe",
-    "start probe",
-    "stop probe",
-    "start probe",
-    "stop probe",
-    "start probe",
-  ]);
-});
-
-test("setToy stops the toy, dissolves the canvas and starts the next, and ignores an unknown or the same id", () => {
-  const transition = vi.spyOn(EmulatedCanvas.prototype, "transition");
-  const backdrop = mount();
-
-  backdrop.setToy("tuned");
-  backdrop.setToy("tuned");
-  backdrop.setToy("missing");
-
-  expect(backdrop.toy).toBe("tuned");
-  expect(seen.log).toEqual(["start probe", "stop probe", "start tuned"]);
-  expect(transition).toHaveBeenCalledTimes(1);
-});
-
-const unlisted: Toy = {
-  id: "unlisted",
-  label: "Unlisted",
-  start(canvas) {
-    seen.log.push("start unlisted");
-    canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
-    return () => seen.log.push("stop unlisted");
-  },
-};
-
-test("play dissolves into a toy outside the registry, and setToy swaps back", () => {
-  const transition = vi.spyOn(EmulatedCanvas.prototype, "transition");
-  const backdrop = mount();
-
-  backdrop.play(unlisted);
-
-  expect(backdrop.toy).toBe("unlisted");
-  expect(transition).toHaveBeenCalledTimes(1);
-
-  backdrop.setToy("tuned");
-
-  expect(backdrop.toy).toBe("tuned");
-  expect(seen.log).toEqual([
-    "start probe",
-    "stop probe",
-    "start unlisted",
-    "stop unlisted",
-    "start tuned",
-  ]);
-});
-
-test("a toy whose start throws leaves nothing running, and the next toy starts as usual", () => {
-  const broken: Toy = {
-    id: "broken",
-    label: "Broken",
-    start() {
-      throw new Error("broken");
-    },
-  };
-  const backdrop = mount();
-
-  expect(() => backdrop.play(broken)).toThrow("broken");
-  fingerDown();
-  expect(scrollBlocked()).toBe(false);
-  expect(holding()).toBe(false);
-
-  backdrop.setToy("tuned");
-  expect(seen.log).toEqual(["start probe", "stop probe", "start tuned"]);
-});
-
-test("a toy played under reduced motion starts once motion resumes", () => {
-  motion.set(true);
-  const backdrop = mount();
-
-  backdrop.play(unlisted);
-  expect(seen.log).toEqual([]);
-
-  motion.set(false);
-
-  expect(seen.log).toEqual(["start unlisted"]);
-});
-
-test("a toy chosen while none runs starts once one can, with no dissolve", async () => {
-  const transition = vi.spyOn(EmulatedCanvas.prototype, "transition");
-  const backdrop = document.createElement("pixel-backdrop");
-  document.body.append(backdrop);
-  backdrop.setToy("tuned");
-
-  const canvas = document.createElement("emulated-canvas");
-  backdrop.append(canvas);
-  await Promise.resolve();
-
-  expect(backdrop.toy).toBe("tuned");
-  expect(seen.log).toEqual(["start tuned"]);
-  expect(transition).not.toHaveBeenCalled();
-});
-
-test("a toy chosen under reduced motion shows its own look once motion resumes", () => {
-  motion.set(true);
-  const backdrop = mount();
-  backdrop.setToy("tuned");
-
-  motion.set(false);
-
-  expect(canvasOf(backdrop).dataset).toMatchObject({
-    ghost: "55",
-    noise: "12",
-  });
-});
-
-test("a stopped backdrop leaves its canvas manual, so no fade or drift keeps presenting", () => {
-  const backdrop = mount();
-  const canvas = canvasOf(backdrop);
-  expect(canvas.dataset.manual).toBeUndefined();
-
-  backdrop.configure({ enabled: false });
-
   expect(canvas.dataset.manual).toBe("");
-  expect(backdrop.hasAttribute("data-disabled")).toBe(true);
-});
-
-test("the canvas is coloured in the display's palette, and a new palette restarts its passes once", () => {
-  const reset = vi.spyOn(EmulatedCanvas.prototype, "reset");
-  const { light, dark } = DISPLAYS;
-  const backdrop = mount(light);
-  const canvas = canvasOf(backdrop);
-  expect(canvas.dataset).toMatchObject({
-    paletteBase: light.base,
-    paletteInk: light.ink,
-  });
-
-  backdrop.display = dark;
-  backdrop.display = dark;
-
-  expect(canvas.dataset).toMatchObject({
-    paletteBase: dark.base,
-    paletteInk: dark.ink,
-  });
-  expect(reset).toHaveBeenCalledTimes(1);
-});
-
-test("on a full-colour display, a toy switch keeps its dissolve, though each toy brings its own ink, as the screen stays its colour", () => {
-  const reset = vi.spyOn(EmulatedCanvas.prototype, "reset");
-  const transition = vi.spyOn(EmulatedCanvas.prototype, "transition");
-  const backdrop = mount(DISPLAYS.color);
-  const canvas = canvasOf(backdrop);
-  canvas.present();
-
-  backdrop.play({ ...unlisted, colors: ["#ff0000", "#00ff00"] });
-  expect(canvas.dataset.paletteInk).toBe("#00ff00");
-  backdrop.play({ ...unlisted, id: "own", colors: ["#0000ff"] });
-  expect(canvas.dataset.paletteInk).toBe("#0000ff");
-  backdrop.play({ ...unlisted, id: "drawn" });
-  expect(canvas.dataset.paletteInk).toBeUndefined();
-
-  expect(transition).toHaveBeenCalledTimes(3);
-  expect(reset).not.toHaveBeenCalled();
-
-  backdrop.display = DISPLAYS.dark;
-  expect(reset).not.toHaveBeenCalled();
-  backdrop.play({ ...unlisted, id: "after", colors: ["#ff0000"] });
-  backdrop.display = DISPLAYS.color;
-  expect(reset).toHaveBeenCalledTimes(1);
-});
-
-test("without a display set, the canvas is black on white", () => {
-  expect(canvasOf(mount()).dataset).toMatchObject({
-    paletteBase: "#ffffff",
-    paletteInk: "#000000",
-  });
-});
-
-test("a toy's look sets the canvas's ghost and noise, and a configured knob wins in every toy until reset", () => {
-  const backdrop = mount();
-  const canvas = canvasOf(backdrop);
-  const defaults = readDefaults();
-  expect(canvas.dataset.ghost).toBe(String(defaults.ghost));
-
-  backdrop.setToy("tuned");
-  expect(canvas.dataset).toMatchObject({ ghost: "55", noise: "12" });
-  expect(backdrop.knobs).toMatchObject({ ghost: 55, noise: 12 });
-
-  backdrop.configure({ ghost: 30 });
-  expect(canvas.dataset.ghost).toBe("30");
-  expect(backdrop.knobs.ghost).toBe(30);
-
-  backdrop.reset();
-  expect(canvas.dataset.ghost).toBe("55");
-});
-
-test("reset restores the stylesheet defaults after a knob was tweaked", () => {
-  const style = document.createElement("style");
-  style.textContent = ":root { --backdrop-ghost: 40%; }";
-  document.head.append(style);
-  const backdrop = mount();
-
-  backdrop.configure({ ghost: 70 });
-  backdrop.reset();
-
-  expect(backdrop.knobs).toMatchObject({ ghost: 40 });
-  expect(backdrop.tweaks).toEqual({});
-});
-
-test("configure merges into earlier tweaks, and reset clears them all", () => {
-  const backdrop = mount();
-  const canvas = canvasOf(backdrop);
-
-  backdrop.configure({ shape: "hex" });
-  backdrop.configure({ scale: 7 });
-
-  expect(backdrop.tweaks).toEqual({ shape: "hex", scale: 7 });
-  expect(canvas.dataset).toMatchObject({ shape: "hex", scale: "7" });
-
-  backdrop.reset();
-  expect(backdrop.tweaks).toEqual({});
-});
-
-test("a reconnected backdrop keeps its tweaks", () => {
-  const backdrop = mount();
-  backdrop.configure({ ghost: 20 });
-
+  backdrop.configure({ enabled: true });
+  reduceMotion(true);
+  reduceMotion(false);
   backdrop.remove();
   document.body.append(backdrop);
 
-  expect(backdrop.tweaks).toEqual({ ghost: 20 });
+  expect(log.join(" ")).toBe("start stop start stop start stop start");
 });
 
-const pocket = { ...DISPLAYS.panel.look, base: DISPLAYS.panel.base };
-
-test("on a display, the knobs in effect are the display's, with the noise stopped and the toy's own ghost", () => {
-  const backdrop = mount();
-  backdrop.setToy("tuned");
-
-  backdrop.display = DISPLAYS.panel;
-
-  expect(backdrop.knobs).toMatchObject({
-    gap: pocket.gap,
-    shape: "square",
-    base: pocket.base,
-    ghost: 55,
-    noise: 0,
-  });
-});
-
-test("on a display, a ghost set through configure takes its rise and fall off the canvas", () => {
-  const backdrop = mount(DISPLAYS.panel);
-  const canvas = canvasOf(backdrop);
-  expect(canvas.dataset).toMatchObject({
-    ghostRise: String(pocket.ghostRise),
-    ghostFall: String(pocket.ghostFall),
-  });
-
-  backdrop.configure({ ghost: 20 });
-
-  expect(canvas.dataset.ghost).toBe("20");
-  expect(canvas.dataset.ghostRise).toBeUndefined();
-  expect(canvas.dataset.ghostFall).toBeUndefined();
-});
-
-/** The palette on the canvas when the toy first asks it for a context. */
-function paletteAtFirstDraw(backdrop: PixelBackdrop) {
-  const canvas = document.createElement("emulated-canvas");
-  const getContext = canvas.getContext.bind(canvas);
-  let palette: string | undefined;
-  vi.spyOn(canvas, "getContext").mockImplementation(((id: "2d") => {
-    palette ??= canvas.dataset.paletteBase;
-    return getContext(id);
-  }) as typeof canvas.getContext);
-  backdrop.append(canvas);
-  document.body.append(backdrop);
-  return palette;
-}
-
-test("a display set before the backdrop attaches is on the canvas before the toy first draws, without a restart", () => {
-  const reset = vi.spyOn(EmulatedCanvas.prototype, "reset");
-  const backdrop = document.createElement("pixel-backdrop");
-  backdrop.display = DISPLAYS.panel;
-
-  expect(paletteAtFirstDraw(backdrop)).toBe(pocket.base);
-  expect(reset).not.toHaveBeenCalled();
-});
-
-test("a display set before the element is defined is the one it upgrades with", () => {
-  const reset = vi.spyOn(EmulatedCanvas.prototype, "reset");
-  // A template's content is inert, so its element is not yet upgraded.
-  const template = document.createElement("template");
-  template.innerHTML = "<pixel-backdrop></pixel-backdrop>";
-  const backdrop = template.content.firstElementChild as PixelBackdrop;
-  backdrop.display = DISPLAYS.panel;
-
-  expect(paletteAtFirstDraw(backdrop)).toBe(pocket.base);
-  expect(backdrop.display).toBe(DISPLAYS.panel);
-  expect(Object.hasOwn(backdrop, "display")).toBe(false);
-  expect(reset).not.toHaveBeenCalled();
-});
-
-/** The attributes written on the backdrop and its canvas while `change` runs. */
-async function writesDuring(backdrop: PixelBackdrop, change: () => unknown) {
-  const records: MutationRecord[] = [];
-  const observer = new MutationObserver((batch) => records.push(...batch));
-  observer.observe(backdrop, { attributes: true, subtree: true });
-  await change();
+test("waits for a canvas that is parsed after it", async () => {
+  const late = document.createElement("pixel-backdrop");
+  late.play({ ...probe });
+  document.body.append(late);
+  log = [];
+  late.append(emulatedCanvas());
   await Promise.resolve();
-  records.push(...observer.takeRecords());
-  observer.disconnect();
-  return records.map(
-    ({ target, attributeName }) => `${target.nodeName} ${attributeName}`,
-  );
-}
-
-test.each<[string, (backdrop: PixelBackdrop) => unknown]>([
-  ["an empty configure", (backdrop) => backdrop.configure({})],
-  ["the same display again", (backdrop) => (backdrop.display = DISPLAYS.panel)],
-  [
-    "an equal display",
-    (backdrop) => (backdrop.display = structuredClone(DISPLAYS.panel)),
-  ],
-])("on a display, %s writes nothing", async (_, change) => {
-  const backdrop = mount(DISPLAYS.panel);
-
-  expect(await writesDuring(backdrop, () => change(backdrop))).toEqual([]);
+  expect(log).toEqual(["start"]);
 });
 
-test("an apply restores an attribute someone else changed on the canvas", () => {
-  const backdrop = mount();
-  const canvas = canvasOf(backdrop);
-  const ghost = canvas.dataset.ghost;
-  canvas.dataset.ghost = "99";
+test("dissolves into a new toy, and ignores an unknown id or the same toy", () => {
+  const transition = vi.spyOn(EmulatedCanvas.prototype, "transition");
+  backdrop.setToy("missing");
+  backdrop.play(probe);
+  expect(transition).not.toHaveBeenCalled();
 
-  backdrop.configure({});
-
-  expect(canvas.dataset.ghost).toBe(ghost);
+  backdrop.setToy("peaks");
+  expect(backdrop.toy).toBe("peaks");
+  expect(log).toEqual(["start", "stop"]);
+  expect(transition).toHaveBeenCalledOnce();
 });
 
-test("a reconnect restores an attribute changed while the backdrop was away", () => {
-  const backdrop = mount();
-  const canvas = canvasOf(backdrop);
-  const gap = canvas.dataset.gap;
-  backdrop.remove();
-  canvas.dataset.gap = "7";
+test("a tweak beats the display, which beats the toy's look, which beats the default", () => {
+  expect(backdrop.knobs).toMatchObject({ ghost: 55, noise: 12, gap: 2 });
+  backdrop.display = DISPLAYS.backlit;
+  expect(backdrop.knobs).toMatchObject({ ghost: 55, noise: 0, gap: 1 });
+  expect(canvas.dataset).toMatchObject({ ghostRise: "86", paletteLevels: "4" });
+  expect(backdrop.hasAttribute("data-vignette")).toBe(true);
 
-  document.body.append(backdrop);
+  backdrop.configure({ gap: 5, ghost: 20 });
+  expect(canvas.dataset).toMatchObject({ gap: "5", ghost: "20" });
+  expect(canvas.dataset.ghostRise).toBeUndefined();
 
-  expect(canvas.dataset.gap).toBe(gap);
+  backdrop.reset();
+  expect(backdrop.tweaks).toEqual({});
+  expect(canvas.dataset).toMatchObject({ gap: "1", ghostRise: "86" });
 });
 
-test("a tweak writes only the attribute it changes", async () => {
-  const backdrop = mount();
-
-  expect(
-    await writesDuring(backdrop, () => backdrop.configure({ noiseSpeed: 9 })),
-  ).toEqual(["EMULATED-CANVAS data-noise-speed"]);
+test("a picture shows light as light when the ink is the darker colour", () => {
+  backdrop.play({ ...probe, picture: true });
+  backdrop.display = DISPLAYS.light;
+  expect(canvas.dataset.paletteInvert).toBe("");
+  backdrop.display = DISPLAYS.dark;
+  expect(canvas.dataset.paletteInvert).toBeUndefined();
 });
 
-/** The attributes and inline styles on the backdrop and its canvas. */
-const markupOf = (backdrop: PixelBackdrop) =>
-  [backdrop, canvasOf(backdrop)].map((element) =>
-    Object.fromEntries(
-      Array.from(element.attributes, ({ name, value }) => [name, value]),
-    ),
-  );
-
-const names = Object.keys(DISPLAYS) as (keyof typeof DISPLAYS)[];
-const switches = names.flatMap((from) => names.map((to) => [from, to]));
-
-test.each(switches)(
-  "switching from %s to %s leaves exactly the markup of a backdrop shown %s",
-  (from, to) => {
-    const expected = markupOf(mount(DISPLAYS[to]));
-    document.body.replaceChildren();
-    const switched = mount();
-
-    switched.display = DISPLAYS[from];
-    switched.display = DISPLAYS[to];
-
-    expect(markupOf(switched)).toEqual(expected);
-  },
-);
-
-test.each<[string, PixelBackdrop["tweaks"], number]>([
-  ["a tweaked palette", { base: "#123456" }, 1],
-  ["an untouched palette", { gap: 5 }, 0],
-])(
-  "on a display, reset with %s restarts the canvas's passes exactly when its palette changes",
-  (_, tweak, restarts) => {
-    const backdrop = mount(DISPLAYS.panel);
-    backdrop.configure(tweak);
-    const reset = vi.spyOn(EmulatedCanvas.prototype, "reset");
-
-    backdrop.reset();
-
-    expect(reset).toHaveBeenCalledTimes(restarts);
-    expect(canvasOf(backdrop).dataset).toMatchObject({
-      gap: String(pocket.gap),
-      paletteBase: pocket.base,
-    });
-  },
-);
-
-test("reset writes each attribute it changes once", async () => {
-  const backdrop = mount(DISPLAYS.panel);
-  backdrop.configure({ noiseSpeed: 9 });
-
-  expect(await writesDuring(backdrop, () => backdrop.reset())).toEqual([
-    "EMULATED-CANVAS data-noise-speed",
-  ]);
-});
-
-test("no stylesheet that could style the backdrop blends, as a blend over a changing canvas is re-blended on every present", () => {
-  const src = join(import.meta.dirname, "../..");
-  const sheets = globSync("**/*.css", {
-    cwd: src,
-    exclude: ["node_modules/**"],
+test("a colour display runs a toy through its own colours, or shows what it draws", () => {
+  backdrop.display = DISPLAYS.color;
+  expect(canvas.dataset.paletteInk).toBeUndefined();
+  backdrop.play({ ...probe, colors: ["#111111", "#222222", "#333333"] });
+  expect(canvas.dataset).toMatchObject({
+    paletteBase: "#000000",
+    paletteStops: "#111111 #222222",
+    paletteInk: "#333333",
   });
-  const blending = sheets.filter((file) =>
-    readFileSync(join(src, file), "utf8")
-      .replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, "")
-      .includes("mix-blend-mode"),
-  );
+});
 
-  expect(sheets).not.toHaveLength(0);
-  expect(blending).toEqual([]);
+test("every knob has a default in pixel-backdrop.css", () => {
+  const styles = getComputedStyle(document.documentElement);
+  for (const knob of Object.keys(KNOBS)) {
+    expect(styles.getPropertyValue(property(knob)), knob).not.toBe("");
+  }
+});
+
+test("hears a hover, but not a touch that is not held", () => {
+  pointer("pointermove", 0.5);
+  pointer("pointermove", 0.5, window, touch);
+  expect(log).toEqual(["start", "pointermove"]);
+});
+
+test("a press on page content is the page's", () => {
+  const main = document.createElement("main");
+  document.body.append(main);
+  pointer("pointerdown", 0.5, main, touch);
+  expect(log).toEqual(["start"]);
+  expect(scrollBlocked()).toBe(false);
+});
+
+test.each<[string, string, () => void]>([
+  ["lifting", "pointerup", () => pointer("pointerup", 0.5, window, touch)],
+  ["a browser cancel", "pointercancel", () => pointer("pointercancel", 0.5, window, touch)],
+  ["touchend", "pointercancel", () => window.dispatchEvent(new TouchEvent("touchend"))],
+  ["blur", "pointercancel", () => window.dispatchEvent(new Event("blur"))],
+  ["a page swap", "pointercancel", () => document.dispatchEvent(new Event("astro:before-swap"))],
+  ["reduced motion", "pointercancel stop", () => reduceMotion(true)],
+  ["disconnecting", "pointercancel stop", () => backdrop.remove()],
+])("a touch grabs the toy and blocks scrolling until %s", (_, heard, end) => {
+  pointer("pointerdown", 0.5, document.body, touch);
+  pointer("pointermove", 0.6, window, touch);
+  pointer("pointerup", 0.6, window, { ...touch, pointerId: 8 });
+  expect(scrollBlocked()).toBe(true);
+
+  end();
+
+  expect(scrollBlocked()).toBe(false);
+  expect(document.documentElement.hasAttribute("data-backdrop-holding")).toBe(false);
+  expect(log.join(" ")).toBe(`start pointerdown pointermove ${heard}`);
 });

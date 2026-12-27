@@ -2,33 +2,10 @@ import { colourRgb } from "../colour.ts";
 import type { Shader } from "../shader.ts";
 import { clamp } from "../../lib/clamp.ts";
 
-/**
- * A 4 x 4 Bayer matrix, row by row, as offsets of up to half a step either
- * way: added before the table rounds to the nearest shade, rank r of 16 tips
- * a pixel up once its luma is past (r + 0.5) / 16 of the way to the next.
- */
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(
   (rank) => 0.5 - (rank + 0.5) / 16,
 );
 
-/**
- * Recolours the frame: each pixel's luma, over black, picks its place on the
- * scale from `data-palette-base` (dark) to `data-palette-ink` (light), CSS
- * colours that are both set or the pass is off, so a consumer can draw in any
- * colour and still show in the palette. `data-palette-stops`, colours
- * separated by spaces, spaces more colours evenly between them, so the scale
- * runs through each.
- * `data-palette-levels` (2 or more) snaps each pixel to the nearest of that
- * many evenly spaced shades, like a panel with few grey levels; as many as the
- * colours lands each shade on one. `data-palette-dither`, with levels, mixes
- * the two shades either side of a pixel's luma in a 4 x 4 ordered pattern in
- * proportion, so detail fainter than a step still shows, as a panel shows grey
- * on its few levels. The pattern is fixed to the bitmap, so moving shapes do
- * not shimmer. `data-palette-invert` runs the scale the other way for opaque
- * pixels, light to the base, so a picture keeps its tones where the ink is the
- * darker colour; transparent pixels still show the base. The scale is a 256-entry table, rebuilt only when a knob
- * changes.
- */
 export const palette: Shader = {
   attributes: [
     "data-palette-base",
@@ -94,8 +71,8 @@ export const palette: Shader = {
         }
         const step = dither && steps > 0 ? 255 / steps : 0;
         for (let i = 0; i < pixels.length; i += 4) {
-          // Rec. 709 weights in 256ths, which sum to 256.
           let luma =
+            // Rec. 709 weights in 256ths.
             (pixels[i] * 54 + pixels[i + 1] * 183 + pixels[i + 2] * 19) >> 8;
           if (invert) luma = 255 - luma;
           let level = ((luma * pixels[i + 3]) / 255) | 0;

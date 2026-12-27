@@ -4,68 +4,31 @@ import {
   TUNED_GRID,
   visibleCells,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/** The prism's circumradius, in pixels at the tuned width. */
 const RADIUS = 14;
-/** The beam's half width, in pixels at the tuned width. */
 const BEAM = 1.3;
-/** Colours the beam is traced as, red to violet. */
 const HUES = 18;
-/** Rays across the beam's width, per colour. */
 const ACROSS = 7;
-/**
- * Glass's refractive index for red, and how much more it bends violet:
- * real glass spreads a spectrum by about 0.02, too little to fan out across a
- * few dozen pixels.
- */
 const INDEX = 1.42;
+// Real glass spreads by about 0.02, too little to fan out across a few dozen pixels.
 const DISPERSION = 0.2;
-/** Boundaries a ray crosses or reflects off before it is let go. */
 const BOUNCES = 6;
-/** Radians per ms it turns at on its own: a turn a minute. */
 const DRIFT = (2 * Math.PI) / 60_000;
-/**
- * How long it turns on its own after the start or the last input, then how
- * long it eases to rest over, together well inside the 30 s the contract
- * allows.
- */
 const DRIFT_MS = 15_000;
 const EASE_OUT_MS = 4000;
-/** Radians per ms each press adds, which fade to nothing with this time constant. */
 const KICK = (2 * Math.PI) / 1500;
 const KICK_FADE_MS = 900;
-/** Spin below which a press's push has faded out. */
 const SPUN = DRIFT / 100;
-/** A press squeezes the prism by this share and lights its glass, over this long. */
 const SQUEEZE = 0.12;
 const PRESS_MS = 240;
-/** Where the light comes from before the pointer has moved: off the left, a little low. */
 const FROM_X = -1;
 const FROM_Y = 0.3;
-/** Light per pixel that shows about two thirds bright; more saturates to white. */
 const EXPOSURE = 3;
-/** The light the whole beam carries, enough that its middle shows white. */
 const LIGHT = 4;
 const GLASS = [0.12, 0.15, 0.2];
 
-/**
- * A white beam shines in from off the canvas into a glass prism in the
- * middle of the view and leaves it split into a spectrum, each colour bent by
- * its own index. Light adds up, so where every colour overlaps, in the beam
- * and where it enters the glass, it shows white, and the colours only part
- * once the glass has bent them apart.
- *
- * Behind a page's content the prism itself is hidden, so the light is what
- * shows: it comes in from the edge along the line from the prism through the
- * pointer, and the prism turns slowly, sweeping the spectrum round. Each
- * press squeezes the prism like a button and spins it faster, presses
- * adding up, the push fading away. A while after the last input it eases to
- * rest, as every toy must.
- *
- * It draws on transparent, each pixel as opaque as its brightest channel, into
- * its own image data put whole each frame.
- */
 export const prism: Toy = {
   id: "prism",
   label: "Prism",
@@ -83,7 +46,6 @@ export const prism: Toy = {
       tone[at] = 255 * (1 - Math.exp((-at / 256) * EXPOSURE));
     }
 
-    // Each colour's share of the beam, so all of them sum to white.
     const spectrum = new Float32Array(HUES * 3);
     const index = new Float32Array(HUES);
     const sums = [0, 0, 0];
@@ -106,7 +68,6 @@ export const prism: Toy = {
     let centreX = 0;
     let centreY = 0;
     const fromLength = Math.hypot(FROM_X, FROM_Y);
-    /** The way to the light from the prism's centre, a unit vector. */
     let fromX = FROM_X / fromLength;
     let fromY = FROM_Y / fromLength;
     let angle = -Math.PI / 2;
@@ -123,7 +84,6 @@ export const prism: Toy = {
       dirty = true;
     };
 
-    /** The drift's speed at `now`: full, then easing to rest. */
     const drift = (now: number) => {
       touchedAt ??= now;
       const easing = (now - touchedAt - DRIFT_MS) / EASE_OUT_MS;
@@ -132,7 +92,6 @@ export const prism: Toy = {
       return (DRIFT / 2) * (1 + Math.cos(Math.PI * easing));
     };
 
-    /** How far through a press's squeeze, 0 at rest and 1 at its deepest. */
     const squeeze = (now: number) => {
       const progress = (now - pressedAt) / PRESS_MS;
       return progress >= 0 && progress < 1 ? Math.sin(Math.PI * progress) : 0;
@@ -147,7 +106,6 @@ export const prism: Toy = {
       }
     };
 
-    /** Adds `r, g, b` along the segment, each point shared out over its four nearest pixels. */
     const stroke = (
       x0: number,
       y0: number,
@@ -198,7 +156,6 @@ export const prism: Toy = {
       return true;
     };
 
-    /** Follows one ray through the glass to the canvas's edge, in its colour. */
     const trace = (
       startX: number,
       startY: number,
@@ -300,7 +257,6 @@ export const prism: Toy = {
           GLASS[2] * glow,
         );
       }
-      // The light starts where the line from the prism through the pointer leaves the canvas.
       const reach = Math.min(
         fromX > 0
           ? (width - centreX) / fromX
@@ -345,7 +301,6 @@ export const prism: Toy = {
       const dx = point.x - centreX;
       const dy = point.y - centreY;
       const length = Math.hypot(dx, dy);
-      // Inside the glass the pointer gives no clear way in, so the light stays put.
       if (length > RADIUS * scale) {
         fromX = dx / length;
         fromY = dy / length;
@@ -367,16 +322,16 @@ export const prism: Toy = {
       wake();
     };
 
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointermove", aim, { signal });
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      move: aim,
+      down: onDown,
+      resize: onResize,
+    });
     fit();
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       stop();
     };
   },

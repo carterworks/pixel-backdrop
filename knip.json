@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": [
+    "src/{pixel-backdrop,emulated-canvas}/element.ts",
+    "src/backdrop-toys/*.ts",
+    "src/lib/landscape.ts",
+    "custom-elements-manifest.config.mjs"
+  ],
+  "project": ["src/**/*.ts", "*.{js,mjs}"]
+}

@@ -1,46 +1,19 @@
-/**
- * The backdrop's knobs, each with how its default parses. The defaults live
- * only as `--backdrop-*` custom properties on `:root` in pixel-backdrop.css,
- * so there is a single source of truth for them, which a page overrides on
- * its own `:root`. A knob's value type is its kind.
- */
+import type { PixelShape } from "../emulated-canvas/element.ts";
 
 const numeric = Number.parseFloat;
 const flag = (css: string) => css === "true";
-const choice =
-  <T extends string>() =>
-  (css: string) =>
-    css as T;
+const shape = (css: string) => css as PixelShape;
 
+// Each knob's default is its `--backdrop-*` property in pixel-backdrop.css.
 export const KNOBS = {
-  /** Whether the backdrop renders at all. */
   enabled: flag,
-  /** Size the cells to cover the viewport; when off, `scale` is used as-is. */
   autoFit: flag,
-  /** Cell size in display pixels, when `autoFit` is off. */
   scale: numeric,
-  /** Space between cells, in display pixels. */
   gap: numeric,
-  /** Cell form. */
-  shape: choice<
-    | "square"
-    | "circle"
-    | "ring"
-    | "diamond"
-    | "hex"
-    | "triangle"
-    | "dash"
-    | "slash"
-    | "cross"
-    | "subpixel"
-  >(),
-  /** Share of each previous frame the panel keeps, in percent. */
+  shape,
   ghost: numeric,
-  /** Opacity of the drifting background noise field, in percent. */
   noise: numeric,
-  /** Feature size of the noise field, in pixels at the tuned width; it scales with the real one. Larger is softer. */
   noiseScale: numeric,
-  /** Drift speed of the noise field, 0–100. */
   noiseSpeed: numeric,
 } satisfies Record<string, (css: string) => unknown>;
 
@@ -48,13 +21,8 @@ export type KnobDefaults = {
   [K in keyof typeof KNOBS]: ReturnType<(typeof KNOBS)[K]>;
 };
 
-/**
- * Every knob in effect. The palette has no default of its own: it is the
- * shown display's `base` and `ink`, which `configure()` can still override.
- */
 export type BackdropKnobs = KnobDefaults & { base: string; ink: string };
 
-/** `--backdrop-*`, the custom property each knob's default is read from. */
 export const property = (key: string) =>
   `--backdrop-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 

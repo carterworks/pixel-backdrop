@@ -1,7 +1,6 @@
 import { multiplyOverlay, type Rgb } from "../lib/rgb.ts";
 import { colourRgb } from "./colour.ts";
 
-/** Every cell form, the default first. */
 export const SHAPES = [
   "square",
   "circle",
@@ -17,25 +16,14 @@ export const SHAPES = [
 
 export type PixelShape = (typeof SHAPES)[number];
 
-/** How the display draws its cells and their shadow, as the element's `data-*` attributes set it. */
 export type Geometry = {
-  /** Cell size and the space between cells, in CSS pixels. */
   scale: number;
   gap: number;
   shape: PixelShape;
-  /**
-   * The shadow's opacity (0–100, 0 for none), its offset in CSS pixels and, when
-   * a palette sets one, the colour of an unlit pixel, which casts no shadow.
-   */
   shadow: { opacity: number; x: number; y: number; unlit?: string };
 };
 
-/**
- * The echo is the shadow each pixel casts on an LCD's backplate, offset over
- * the display. It sits above the gap overlay so the shadow falls across the
- * gaps too; the host is a stacking context so that lift stays inside it, never
- * over the page or anything laid over the canvas.
- */
+// The host isolates so the echo, lifted over the gap overlay, never rises above the page.
 function echoStyle({ opacity, x, y }: Geometry["shadow"]) {
   if (opacity === 0) return "";
   return `
@@ -57,29 +45,17 @@ const MATRIX = "#000";
 const CELL = "var(--scale)";
 const STRIDE = "var(--stride)";
 
-/**
- * `inside` within `half` of the line through the tile's centre across
- * `angle`, `outside` beyond. Edges fade over one CSS pixel, as a hard stop
- * would alias.
- */
+// Edges fade over one CSS pixel, as a hard stop aliases.
 const band = (angle: string, half: string, inside: string, outside: string) =>
   `linear-gradient(${angle}, ${outside} calc(50% - ${half} - 0.5px), ${inside} calc(50% - ${half} + 0.5px) calc(50% + ${half} - 0.5px), ${outside} calc(50% + ${half} + 0.5px))`;
 
 const disc = (x: string, radius: string) =>
   `radial-gradient(circle at ${x} 50%, #000 calc(${radius} - 0.5px), transparent calc(${radius} + 0.5px))`;
 
-/** Ink beyond the corner at x, y of the tile, toward the quadrant that starts `from`. */
 const corner = (from: number, x: string, y: string) =>
   `conic-gradient(from ${from}deg at calc(50% ${x}) calc(50% ${y}), ${INK} 0 90deg, transparent 0)`;
 
-/**
- * The overlays' paint, which leaves each cell's shape clear: one overlay, but
- * two for a hex grid, one per row parity. Shapes are sized by the cell, which
- * the page may set in CSS, so they are gradients that read it, each in a tile
- * one stride square centred on its cell. Most are paint alone. Where no
- * gradients' ink adds up to a shape's outside, as a capsule's, the overlay is
- * masked instead, which never changes, so it costs once.
- */
+// Shapes are static overlays, not masks on the display: the compositor re-applies a mask to content that changes every frame.
 function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
   const stripes = (direction: string, ink = INK) =>
     `repeating-linear-gradient(${direction}, ${ink} 0 ${lead}px, transparent 0 calc(${lead}px + ${CELL}), ${ink} 0 ${STRIDE})`;
@@ -100,9 +76,6 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
     case "square":
       return paint(...gaps);
     case "subpixel": {
-      // A panel's stripes sit closer than its rows, so their gaps are thinner.
-      // Its matrix is black whatever the page, as it is unlit, like a stripe
-      // whose channel is off.
       const between = Math.max(1, Math.round(gap / 2));
       const third = `calc(${STRIDE} / 3)`;
       const columns = `repeating-linear-gradient(to right, ${MATRIX} 0 ${Math.floor(between / 2)}px, transparent 0 calc(${third} - ${Math.ceil(between / 2)}px), ${MATRIX} 0 ${third})`;
@@ -124,7 +97,6 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
       );
     }
     case "diamond": {
-      // Corner to corner 1.24 cells, as half diagonals of 0.62 / √2.
       const half = `calc(${CELL} * 0.4384)`;
       return paint(outside("45deg", half), outside("135deg", half));
     }
@@ -157,8 +129,6 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
       ];
     }
     case "hex": {
-      // Pointy-top, its corners 1.02 / √3 cells out, so 0.51 from each side.
-      // Each is clipped to its row's tile, where only that row's pixel shows.
       const apothem = `calc(${CELL} * 0.51)`;
       const rows = (odd: boolean) => {
         const at = odd
@@ -175,9 +145,6 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
     }
     case "triangle": {
       if (gap === 0) return paint();
-      // The triangles' sides run along a lattice of 45° lines through the
-      // midpoints of the row gaps, two strides apart along each row, each
-      // inked 1.5 gaps wide across a row.
       const at = (centre: number, side: number, fade: number) =>
         `calc((${STRIDE} * ${centre} + ${side * 0.75 * gap}px) * 0.7071 + ${fade}px)`;
       const line = (centre: number) =>
@@ -189,34 +156,18 @@ function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
   }
 }
 
-/**
- * A canvas over the display, half a stride over, for a shape whose cells do
- * not line up with the display's pixels: each of its pixels shows the frame's
- * at `source`, a column of the same row, or none at -1.
- */
 type Shifted = {
   name: string;
   columns: number;
-  /** Strides per pixel, 1 unless set. */
   span?: number;
-  /** How far right of the display, in strides. */
   offset: number;
   source: (column: number, row: number) => number;
-  /** Lit by `shine` as a subpixel panel's stripes, under its glow. */
   shines?: boolean;
-  /** Covers every cell, so the display under it is hidden and left undrawn. */
   covers?: boolean;
   mask?: string;
 };
 
-/**
- * A hex grid's odd rows sit half a cell right. A triangle grid's up and down
- * triangles are each two cells wide, half a cell either side of their own,
- * so each comes from a canvas of its own whose pixels are two cells wide,
- * half a cell left. Their sides are diagonal, so the down triangles' canvas
- * is masked to them over the up triangles': the one mask on a canvas, as no
- * pixel grid splits along a diagonal.
- */
+// Shapes whose cells do not line up with the display's pixels draw on canvases of their own.
 const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
   hex: (columns) => [
     {
@@ -255,12 +206,6 @@ const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
   ],
 };
 
-/**
- * Each down triangle, out to the middle of the gaps around it: a quarter
- * turn opening up from where its tip's gap lines cross, in a tile two
- * strides square, one per row parity. It is in the canvas's own place, half a
- * stride left of the cells.
- */
 function downTriangles() {
   const wedge = `conic-gradient(from -45deg, #000 0 90deg, transparent 0)`;
   const size = `calc(2 * ${STRIDE}) calc(2 * ${STRIDE})`;
@@ -270,15 +215,7 @@ function downTriangles() {
 const glows = (shape: PixelShape) =>
   SHIFTED[shape]?.(0).some(({ shines }) => shines) ?? false;
 
-/**
- * A camera sees a lit panel's light spread over its stripes and their matrix,
- * so the stripes blend back into the colour they split: the frame's colours
- * blurred by half a stride, added at this strength. A blur filter and an
- * additive blend over a canvas that changes every present cost software
- * rendering more than everything else on the page put together, so both are
- * worked out here at the bitmap's size instead, and the glow is laid over the
- * matrix as plain paint, smoothed by the browser's own upscaling.
- */
+// The glow is plain paint, not a blur filter with an additive blend, which software rendering re-does on every present.
 const GLOW = 0.8;
 
 const GLOW_STYLE = `
@@ -296,23 +233,11 @@ const GLOW_STYLE = `
 type Glowing = {
   context: CanvasRenderingContext2D;
   image: ImageData;
-  /** Each pixel's red, green and blue light, then the glow it adds. */
   light: Float32Array;
-  /** The light blurred along its row. */
   across: Float32Array;
 };
 
-/**
- * Lights the glow and the stripes under it from the frame's pixels. Plain
- * paint can only cover, never add, so the glow is each pixel's blurred light
- * at full brightness, as opaque as that light is bright: over the black
- * matrix, exactly the light. A stripe shows through the rest, so it is lit
- * brighter to make up the sum, its channel plus the glow, clipped at white.
- * A bright, saturated colour's glow can leave too little showing through for
- * its weaker stripes to reach that sum, and they fall short rather than dim
- * the matrix, which keeps the panel reading as the colour it shows. The
- * [1, 6, 1] / 8 kernel spreads as far as a blur of half a stride.
- */
+// Paint can only cover, never add, so stripes are lit brighter to make up for the glow laid over them.
 function shine(
   pixels: Uint8ClampedArray,
   columns: number,
@@ -389,25 +314,9 @@ function shiftedStyle({ name, columns, span = 1, offset, mask }: Shifted) {
     }`;
 }
 
-/**
- * Cells are enlarged and cut out in CSS, so the display's backing store stays
- * the bitmap's size and a frame costs one tiny copy instead of a full-screen
- * repaint. Each logical pixel is stretched over a whole stride (cell + gap) and
- * a static overlay paints the gaps (and a circle's corners) over it in
- * `--emulated-canvas-gap-color`. A mask would cut the same shapes, but the
- * compositor re-applies a mask to content that changes every frame, while the
- * overlay never changes, so it is rasterised once and reused.
- *
- * The canvas is shifted back by half a gap so each pixel's edges fall inside
- * the gaps around its cell: at a fractional devicePixelRatio the browser rounds
- * the canvas's pixel edges and the overlay's edges differently, and an edge on
- * the cell boundary would show a sliver of the neighbouring cell. The margins
- * also take the leftover half gaps out of layout, so the box ends at the last
- * cell, and the host clips the half gaps that overhang it.
- *
- * The canvas is inline rather than block so those negative margins can't
- * collapse through a block-level host and change its height.
- */
+// The backing store stays bitmap-sized and CSS enlarges it, so a frame costs one tiny copy.
+// Pixel edges sit half a gap back, inside the gaps, or a fractional devicePixelRatio shows slivers of the neighbouring cell.
+// The canvas is inline so its negative margins cannot collapse through a block host.
 function displayStyle(
   columns: number,
   rows: number,
@@ -450,11 +359,6 @@ function displayStyle(
     ${echoStyle(shadow)}`;
 }
 
-/**
- * Puts a bitmap-sized frame on screen: a real `<canvas>` (the display) in the
- * given shadow root, the stylesheet that draws its pixels as cells, and the
- * echo that casts their shadow.
- */
 export class Presenter {
   readonly #columns: number;
   readonly #rows: number;
@@ -467,23 +371,17 @@ export class Presenter {
     words: Uint32Array;
   };
   #opacity = 0;
-  /** The unlit colour as configured, so only a change of it is parsed and recast. */
   #unlitColour?: string;
   #unlit: Rgb = WHITE;
-  /** The last frame shown as pixels, to recast when the shadow changes. */
   #shown?: ImageData;
-  /** The same pixels a word each, kept while the frame keeps its buffer. */
   #shownWords?: Uint32Array;
   #shiftedShape?: PixelShape;
-  /** Made only for a subpixel panel, so no other shape pays for it. */
   #glow?: Glowing;
-  /** The display is hidden under shifted canvases, so drawing it would be wasted. */
   #covered = false;
   #shifted: {
     context: CanvasRenderingContext2D;
     image: ImageData;
     words: Uint32Array;
-    /** For each pixel, the index of the frame's pixel it shows, or -1 for none. */
     from: Int32Array;
     shines: boolean;
   }[] = [];
@@ -500,14 +398,11 @@ export class Presenter {
     root.append(this.#style, this.#display);
   }
 
-  /** A shadow and a shifted canvas are drawn from the frame's pixels, so while one is on, `show` must be given them. */
   get needsPixels() {
     return this.#echo !== undefined || this.#shifted.length > 0;
   }
 
-  /** Rewrites the stylesheet, so it belongs to attribute changes, never to a present. */
   configure(geometry: Geometry) {
-    // A subpixel panel is backlit, with no backplate to cast a shadow on.
     this.#showEcho(
       geometry.shape === "subpixel"
         ? { ...geometry.shadow, opacity: 0 }
@@ -518,7 +413,6 @@ export class Presenter {
     this.#style.textContent = displayStyle(this.#columns, this.#rows, geometry);
   }
 
-  /** Remade only when the shape changes, so other attributes keep the canvases. */
   #shift(shape: PixelShape) {
     if (shape === this.#shiftedShape) return;
     this.#shiftedShape = shape;
@@ -602,13 +496,12 @@ export class Presenter {
     }
   }
 
-  /** Shows the frame: image data as its pixels, a bitmap as drawn. False when the display cannot draw. */
   show(frame: ImageData | OffscreenCanvas) {
     let context = this.#context;
     if (context === undefined) {
       const created = this.#display.getContext("2d");
       if (created === null) return false;
-      // `copy` replaces the display outright, so no clear is needed first.
+      // `copy` replaces the display outright, so no clear is needed.
       created.globalCompositeOperation = "copy";
       context = this.#context = created;
     }
@@ -627,7 +520,6 @@ export class Presenter {
     return true;
   }
 
-  /** Created only once a shadow is wanted, so a canvas without one pays nothing. */
   #showEcho({ opacity, unlit }: Geometry["shadow"]) {
     if (opacity === 0) {
       this.#echo?.context.canvas.remove();
@@ -646,11 +538,6 @@ export class Presenter {
     this.#cast();
   }
 
-  /**
-   * A bitmap shown before the shadow was on left its pixels only on the
-   * display, so they are read back from it once, as the shadow turns on:
-   * never per frame, as every frame after brings its own.
-   */
   #readShownBitmap() {
     const context = this.#context;
     if (this.#echo === undefined || context === undefined) return;
@@ -672,15 +559,7 @@ export class Presenter {
     return { context, shadow, words: new Uint32Array(shadow.data.buffer) };
   }
 
-  /**
-   * An LCD's shadow multiplies what it falls on by each pixel's darkening
-   * from unlit, but a multiply blend re-blends the whole viewport on every
-   * present, which costs software rendering more than all else on the page.
-   * Plain paint cast here from the pixels already in hand is exact wherever
-   * it falls on unlit, which is most of the screen; see `multiplyOverlay`.
-   * A frame is mostly runs of one colour, so a pixel the same as the one
-   * before copies its shadow, which cuts the cast to a tenth.
-   */
+  // A multiply blend would re-blend the whole viewport on every present; `multiplyOverlay` paints the same result.
   #cast() {
     const echo = this.#echo;
     if (echo === undefined) return;
@@ -697,6 +576,7 @@ export class Presenter {
     const factor = this.#factor;
     const paint = this.#paint;
     for (let at = 0, i = 0; at < words.length; at += 1, i += 4) {
+      // Frames are mostly runs of one colour, so copying cuts the cast to a tenth.
       if (at > 0 && words[at] === words[at - 1]) {
         shadowWords[at] = shadowWords[at - 1];
         continue;
@@ -715,9 +595,7 @@ export class Presenter {
   }
 }
 
-/** Without a palette, white is unlit, so a pixel darkens by how far it is from white. */
 const WHITE: Rgb = [255, 255, 255];
 
-/** How much darker than unlit a channel is, 0–1; nothing is darker than a channel of zero. */
 const darkening = (value: number, unlit: number) =>
   unlit === 0 ? 0 : Math.max(0, 1 - value / unlit);

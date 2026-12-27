@@ -1,24 +1,13 @@
 import { clamp } from "../lib/clamp.ts";
 import { line } from "./line.ts";
-import { frameLoop, pointOn, TUNED_GRID, type Point, type Toy } from "./toy.ts";
+import { listen, frameLoop, pointOn, TUNED_GRID, type Point, type Toy } from "./toy.ts";
 
 const MAX_RIPPLES = 24;
-/** A ring's largest radius, in pixels at the tuned width. */
 const RIPPLE_SIZE = 25;
 const RIPPLE_MS = 900;
 
 type Ripple = Point & { born?: number };
 
-/**
- * The original backdrop: moving the pointer smears a segment from the pixel it
- * left to the one it entered, and each press drops an expanding ring. The
- * segment is drawn only on the frame after a move, so on the backdrop the
- * canvas's ghost alone fades it into a trail.
- *
- * It draws white on transparent, fading by alpha so any page shows through a
- * faint pixel, into its own image data put whole each frame, so presenting it
- * on an emulated canvas needs no read-back.
- */
 export const shimmer: Toy = {
   id: "shimmer",
   label: "Shimmer",
@@ -28,7 +17,6 @@ export const shimmer: Toy = {
     if (context === null) return () => {};
     const { width, height } = canvas;
     const scale = width / TUNED_GRID;
-    // Scaled with the canvas, the segment stays as heavy as one pixel was at the tuned width.
     const thickness = Math.max(1, Math.round(scale));
     const image = context.createImageData(width, height);
     const pixels = image.data;
@@ -37,7 +25,6 @@ export const shimmer: Toy = {
     const from: Point = { x: 0, y: 0 };
     let hovering = false;
     let moved = false;
-    // Set to start, so the first frame clears whatever the canvas showed.
     let lit = true;
 
     const plot = (x: number, y: number, opacity: number) => {
@@ -66,7 +53,6 @@ export const shimmer: Toy = {
       for (let y = top; y <= bottom; y += 1) {
         for (let x = left; x <= right; x += 1) {
           const distance = Math.hypot(x + 0.5 - ripple.x, y + 0.5 - ripple.y);
-          // A one-pixel stroke covers a pixel by how near its centre is to the ring.
           const cover = 1 - Math.abs(distance - radius);
           if (cover > 0) plot(x, y, cover * strength * 255);
         }
@@ -93,7 +79,6 @@ export const shimmer: Toy = {
         drew = true;
       }
       if (drew || lit) context.putImageData(image, 0, 0);
-      // A frame that drew needs one more after it, to clear what it drew.
       lit = drew;
       return drew;
     };
@@ -119,7 +104,6 @@ export const shimmer: Toy = {
     };
 
     const onDown = (event: PointerEvent) => {
-      // A finger lands somewhere new, so its first move must not join on to the last.
       if (event.pointerType === "touch") hovering = false;
       ripples.push(pointOn(canvas, event));
       if (ripples.length > MAX_RIPPLES) ripples.shift();
@@ -134,17 +118,16 @@ export const shimmer: Toy = {
       hovering = false;
     };
 
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
+    const unlisten = listen(canvas, {
+      move: onMove,
+      down: onDown,
+      lift: onLift,
+      leave: onLeave,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       stop();
     };
   },

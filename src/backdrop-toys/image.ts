@@ -1,13 +1,8 @@
 import { clamp } from "../lib/clamp.ts";
-import { visibleCells, type Toy } from "./toy.ts";
+import { listen, visibleCells, type Toy } from "./toy.ts";
 
-/** The share of pixels at each end of the luma that the stretch clips. */
 const CLIP = 0.01;
 
-/**
- * A picture the visitor chose, for the playground. The caller owns the
- * bitmap, so stopping never closes it: the same toy can start again.
- */
 export function imageToy(source: ImageBitmap): Toy {
   return {
     id: "image",
@@ -36,19 +31,12 @@ export function imageToy(source: ImageBitmap): Toy {
         context.putImageData(image, x, y);
       };
       draw();
-      const listening = new AbortController();
-      window.addEventListener("resize", draw, { signal: listening.signal });
-      return () => listening.abort();
+      return listen(canvas, { resize: draw });
     },
   };
 }
 
-/**
- * Readies a photo for a grid of a hundred or so pixels: sharpens each against
- * its 3 x 3 neighbourhood, so features a pixel or two wide still read, then
- * stretches the luma over every shade. A photo's tones crowd the middle, which
- * a palette of few levels would round to one or two.
- */
+// A photo's tones crowd the middle, which a palette of few levels would round to one or two.
 function clarify({ data, width, height }: ImageData) {
   const source = data.slice();
   const at = (x: number, y: number) =>

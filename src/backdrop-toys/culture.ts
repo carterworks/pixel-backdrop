@@ -8,50 +8,27 @@ import {
   type CellRect,
   type Point,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/**
- * The gallery tile this toy was tuned in draws cells about 6 px wide, 240 of
- * them across 1440 px. Every size and speed below is in gallery cells and is
- * scaled by `canvas.width / GALLERY_COLUMNS` to the canvas's cell, so the
- * colony keeps the tile's size and pace on screen. The scale is 1 at 240
- * columns.
- */
 const GALLERY_COLUMNS = 240;
-/** Steps between gallery generations; a held press stretches them so a shape can be finished. */
 const STEPS_PER_GENERATION = 6;
 const STEPS_PER_HELD_GENERATION = 36;
-/** Colony steps run at a fixed rate, so it keeps its pace at any refresh rate. */
 const STEP_MS = 1000 / 60;
-/** Time the colony may catch up after a stall, so a long pause doesn't replay in a burst. */
 const MAX_CATCH_UP_MS = 250;
-/** Per-step trail decay of a cell that died. */
 const TRAIL_DECAY = 0.94;
 const TRAIL_FLOOR = 0.01;
-/**
- * A colony never settles on its own, so past this long since the last input
- * it is frozen mid-life: no spores, no generations, and the tab goes still.
- */
+// A colony never settles on its own, so it is frozen mid-life this long after the last input.
 const AWAKE_MS = 20_000;
-/** Spores wait out this much quiet so they never land under a drawing hand. */
 const SPORE_AFTER_IDLE_MS = 2500;
 const SPORE_COOLDOWN_MS = 1000;
 const FADING_COLONY = 25;
 const STALLED_GENERATIONS = 40;
-/** Smaller than a cell the jitter rounds back onto the stroke and it stays one cell thin. */
 const MIN_SCATTER = 1.5;
 const SPORE_RADIUS = 3;
 const TRAIL_LEVEL = 0.4;
 const CURSOR_LEVEL = 0.6;
 
-/**
- * Conway's life across the whole visible region. Drawing seeds cells; dead
- * cells leave a fading trail. Cells beyond the region's edge count as dead, so
- * a colony meets the edge and dies there rather than wrapping round.
- *
- * It draws white on transparent, fading by alpha, into its own image data put
- * whole each frame, though only the box where cells changed is repainted.
- */
 export const culture: Toy = {
   id: "culture",
   label: "Culture",
@@ -76,7 +53,6 @@ export const culture: Toy = {
     let cells = new Uint8Array(size);
     let next = new Uint8Array(size);
     const trail = new Float32Array(size);
-    // Inclusive bounds of the cells that touch the visible region.
     let regionLeft = 0;
     let regionTop = 0;
     let regionRight = columns - 1;
@@ -104,17 +80,14 @@ export const culture: Toy = {
     let hovering = false;
     let hover = -1;
 
-    // Bounds of cells that may be alive; empty while `liveLeft > liveRight`.
     let liveLeft = columns;
     let liveTop = rows;
     let liveRight = -1;
     let liveBottom = -1;
-    // Bounds of cells that are alive or still leave a trail.
     let trailLeft = columns;
     let trailTop = rows;
     let trailRight = -1;
     let trailBottom = -1;
-    // Bounds of cells whose pixels are stale; repainted by the next frame.
     let dirtyLeft = 0;
     let dirtyTop = 0;
     let dirtyRight = columns - 1;
@@ -216,7 +189,6 @@ export const culture: Toy = {
         }
       }
       [cells, next] = [next, cells];
-      // `next` is the old generation, which lives only inside the box swept above.
       for (let y = top; y <= bottom; y += 1) {
         next.fill(0, y * columns + left, y * columns + right + 1);
       }
@@ -363,7 +335,6 @@ export const culture: Toy = {
       pressed.y = Math.floor(point.y);
       pressPending = true;
       held = true;
-      // A finger lands somewhere new, so its first move must not join on to the last.
       if (event.pointerType === "touch") hasPointer = false;
       touched();
     };
@@ -385,18 +356,17 @@ export const culture: Toy = {
     };
 
     fit();
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      move: onMove,
+      down: onDown,
+      lift: onLift,
+      leave: onLeave,
+      resize: onResize,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       stop();
     };
   },

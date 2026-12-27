@@ -7,27 +7,17 @@ import {
   type CellRect,
   type Point,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/**
- * The gallery tile is 48 cells across at about 8 px a cell with 6 blobs. On the
- * site a cell is the viewport width over `columns`, so sizes and speeds, which
- * the prototype tuned in cells, scale by the ratio of cell sizes at this width.
- */
 const PROTOTYPE_CELL_PX = 8;
-/**
- * A handful of blobs however big the glass: every blob's slow tail adds to
- * every cell, so a count that grows with the area merges into one mass.
- */
+// Every blob's slow tail adds to every cell, so more of them merge into one mass.
 const BLOBS = 7;
-/** The lamp is left on this long after the last input, then cools. */
 const COOL_MS = 12_000;
 const COOLING_DRAG = 0.96;
 const STOPPED_SPEED = 0.002;
 const FAST_SQUARED = 0.16 * 0.16;
-/** The physics is tuned per 60 Hz frame, so a faster display steps it in fixed slices. */
 const STEP_MS = 1000 / 60;
-/** A tab returning from the background steps this much at most, not the whole gap. */
 const MAX_CATCH_UP_MS = 100;
 
 type Blob = {
@@ -39,16 +29,12 @@ type Blob = {
   heat: number;
 };
 
-/** Where a blob's influence is capped; the part above it is summed per cell. */
 const TAIL = 0.02;
-/** Cells between samples of the capped remainder. */
 const FAR_STRIDE = 4;
 
-/** The lattice spans at most the whole grid, sampled every `FAR_STRIDE` cells plus a border. */
 export const farCells = (columns: number, rows: number) =>
   (Math.ceil(columns / FAR_STRIDE) + 2) * (Math.ceil(rows / FAR_STRIDE) + 2);
 
-/** The whole cells of `visible` that lie on the grid: the only ones the lamp draws. */
 const cellsInGrid = (
   visible: CellRect,
   columns: number,
@@ -64,15 +50,6 @@ export type BlobScratch = { near: Float64Array; far: Float64Array };
 
 type Grab = { blob: Blob; dx: number; dy: number };
 
-/**
- * A lava lamp: blobs warm near the bottom, rise, cool near the top and sink.
- * Press a blob to hold and drag it, let go to fling it; tapping empty glass
- * shoves the wax away and hovering nudges it. Left alone the lamp cools to a
- * stop, so an untouched tab costs nothing, and any input warms it again.
- *
- * It draws white, each band of wax a different alpha, so an owner can recolour
- * it without losing the bands.
- */
 export const wax: Toy = {
   id: "wax",
   label: "Lamp Wax",
@@ -304,30 +281,23 @@ export const wax: Toy = {
     };
 
     spawn();
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      move: onMove,
+      down: onDown,
+      lift: onLift,
+      leave: onLeave,
+      resize: onResize,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       loop.stop();
     };
   },
 };
 
-/**
- * Bands the summed influence of the blobs over the visible cells. A blob's
- * `r² / (d² + 0.5)` falls off slowly, so it is split at `TAIL`: the part above
- * it is added exactly within the box where it exists, and the capped remainder,
- * which is smooth, is sampled on a coarse lattice and interpolated. The cost
- * follows the blobs' size, not their count times the whole grid.
- */
+// A blob's influence above TAIL is summed exactly nearby; the smooth rest is sampled coarsely and interpolated.
 export function renderBlobs(
   blobs: readonly Pick<Blob, "x" | "y" | "r">[],
   visible: CellRect,

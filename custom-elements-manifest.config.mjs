@@ -3,15 +3,9 @@ export default {
   packagejson: false,
   plugins: [
     {
-      // The analyzer lists #private members too, which no consumer can reach,
-      // modules in the order the file system returns them, which differs
-      // between machines, and the TypeScript source rather than the shipped
-      // JavaScript.
+      // Drops #private members, and points at the shipped JavaScript rather than the source.
       name: "tidy",
       packageLinkPhase({ customElementsManifest }) {
-        customElementsManifest.modules.sort((a, b) =>
-          a.path.localeCompare(b.path),
-        );
         for (const { declarations = [] } of customElementsManifest.modules) {
           for (const declaration of declarations) {
             declaration.members &&= declaration.members.filter(

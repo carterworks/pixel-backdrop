@@ -10,9 +10,7 @@ import { silt } from "./silt.ts";
 import { wax } from "./wax.ts";
 import type { Toy } from "./toy.ts";
 
-/**
- * Every backdrop toy, in menu order; the first is the default.
- */
+// In menu order; the first is the default.
 export const TOYS: Toy[] = [
   shimmer,
   pond,

@@ -117,28 +117,6 @@
       </footer>
     </main>
 
-    <button
-      id="toggle"
-      type="button"
-      aria-label="Settings"
-      aria-controls="card"
-      aria-expanded="true"
-    >
-      <svg viewBox="0 0 9 9" aria-hidden="true">
-        <path
-          d="M0 1h9v1H0zM2 0h2v3H2zM0 4h9v1H0zM5 3h2v3H5zM0 7h9v1H0zM2 6h2v3H2z"
-        />
-      </svg>
-    </button>
-
-    <div class="fps" hidden>
-      <p id="fps-rate"></p>
-      <p id="fps-low"></p>
-      <svg viewBox="0 0 60 1" preserveAspectRatio="none" aria-hidden="true">
-        <polyline id="fps-history"></polyline>
-      </svg>
-    </div>
-
     <script type="module">
       import "./dist/emulated-canvas/element.js";
       import { prism } from "./dist/backdrop-toys/prism.js";
@@ -299,7 +277,7 @@
       };
       requestAnimationFrame(frame);
 
-      settingsToggle($("toggle"), $("card"));
-      frameMeter(document.querySelector(".fps"));
+      settingsToggle($("card"));
+      frameMeter();
     </script>
   </body>

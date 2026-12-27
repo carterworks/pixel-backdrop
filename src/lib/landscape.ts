@@ -2,24 +2,18 @@ import { makeNoise2D, mulberry32 } from "./backdrop-noise.ts";
 
 export type Grid = { columns: number; rows: number; cells: Float32Array };
 
-/** Rows of ground from the bottom edge, and how far the skyline wanders from it. */
 export type Terrain = { level: number; relief: number };
 
 export const HORIZON: Terrain = { level: 12, relief: 5 };
 export const PEAKS: Terrain = { level: 19, relief: 9 };
 
-/** The backdrop's mottle: broad blotches with a finer grain over them. */
 export function texture(seed: number) {
   const noise = makeNoise2D(seed);
   return (x: number, y: number) =>
     (noise(x / 15, y / 15) + 0.5 * noise(x / 6 + 99, y / 6)) / 1.5;
 }
 
-/**
- * A seeded skyline over mottled ground that darkens with depth, in 0–1 cell
- * values. Its sizes were tuned in cells of an 80-column grid; `scale` is how
- * many cells of this grid span one of those.
- */
+// Sizes were tuned on an 80-column grid; `scale` is how many cells here span one of those.
 export function landscape(
   seed: number,
   { level, relief }: Terrain,
@@ -50,7 +44,6 @@ export function landscape(
 
 type Noise = ReturnType<typeof makeNoise2D>;
 
-/** Fractal noise folded at its zeros, so it creases into ridges and gullies. */
 function ridged(noise: Noise, x: number, y: number, octaves: number) {
   let sum = 0;
   let total = 0;
@@ -69,12 +62,6 @@ function ridged(noise: Noise, x: number, y: number, octaves: number) {
   return sum / total;
 }
 
-/**
- * A jagged range lit from the upper left, in 0.3–1 cell values that grow with
- * shadow, after the browserbase.com hero. Each cell is jittered, so a palette
- * of few levels stipples between them as the hero's does. Sized like
- * `landscape`.
- */
 export function crags(
   seed: number,
   columns: number,

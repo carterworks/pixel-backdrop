@@ -1,4 +1,5 @@
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) for every commit message.
-- `src/test/architecture.test.ts` holds the layers: toys (`src/backdrop-toys/`) and `<emulated-canvas>` (`src/emulated-canvas/`) never import each other, and `<pixel-backdrop>` (`src/pixel-backdrop/`) imports both. Never widen a layer's `imports` to make it pass without the owner's say, as that is the only thing keeping the layers apart.
-- A golden frame change must be deliberate: never update `src/pixel-backdrop/__snapshots__/golden.test.ts.snap` just to make the test pass, and say in the commit what changed on screen and why, as the digests are what notices a refactor changing what a toy shows.
-- The limits in `scripts/budgets.mjs` are ratchets: lower one in the same commit when a change does less, and never raise one to make `pnpm budgets` pass without the owner's say, as each is an exact count with no margin to hide a regression in. On NixOS, run it with `nix-shell --run "pnpm budgets"`.
+- `pnpm verify` is the whole gate. Never raise a limit in `guard.mjs` or `.oxlintrc.json`, or widen a layer's imports, without the owner's say: delete something instead.
+- Three layers: toys (`src/backdrop-toys/`) and `<emulated-canvas>` (`src/emulated-canvas/`) never import each other, and `<pixel-backdrop>` (`src/pixel-backdrop/`) imports both.
+- A golden digest changes only when what is on screen does: say in the commit what changed and why.
+- Extend an existing test before adding one, and test what a page would see, never how the code does it.

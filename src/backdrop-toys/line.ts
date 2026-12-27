@@ -1,6 +1,5 @@
 import type { Point } from "./toy.ts";
 
-/** Visits every cell on the line between two cells, ends included. */
 export function line(
   from: Point,
   to: Point,
