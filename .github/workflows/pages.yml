@@ -27,6 +27,8 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix build .#blood && echo "$PWD/result/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: mkdir _site && cp -r index.html subpixel.html demo.css demo.js displays.json pixel-backdrop.css dist _site
