@@ -1,0 +1,96 @@
+/// 2D simplex noise, after Stefan Gustavson's public-domain reference.
+namespace backdrop
+
+const F2: f64 = 0.3660254037844386
+const G2: f64 = 0.21132486540518713
+const GRADIENTS: [f64; 24] = [
+    1.0, 1.0, -1.0, 1.0, 1.0, -1.0, -1.0, -1.0, 1.0, 0.0, -1.0, 0.0,
+    1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0, 0.0, 1.0, 0.0, -1.0,
+]
+
+pub const NOISE_SEED: u32 = 0x9e3779b9
+
+// Simplex is zero on integer lattice points, so sample off-lattice.
+pub const NOISE_OFFSET_X: f64 = 12.9898
+pub const NOISE_OFFSET_Y: f64 = 78.233
+
+pub struct Noise { permutation: Vec<u8>, gradient: Vec<u8> }
+
+pub fn Noise.new(seed: u32) -> Noise {
+    let dice = Dice { state: seed }
+    let source: Vec<u8> = Vec.from_fn(256) { i => i.to_u8() }
+    for k in 0..255 {
+        let i: u64 = 255 - k
+        source.swap(i, (dice.roll() * (i + 1).to_f64()).to_u64())
+    }
+    let permutation: Vec<u8> = Vec.from_fn(512) { i => source[i & 255] }
+    let gradient: Vec<u8> = Vec.from_fn(512) { i => source[i & 255] % 12 }
+    Noise { permutation, gradient }
+}
+
+@inline
+priv fn corner(n: Noise, at: u64, x: f64, y: f64) -> f64 {
+    let t = 0.5 - x * x - y * y
+    if t <= 0.0 { return 0.0 }
+    let g = n.gradient[at].to_u64() * 2
+    let t2 = t * t
+    t2 * t2 * (GRADIENTS[g] * x + GRADIENTS[g + 1] * y)
+}
+
+pub fn Noise.at(n: Noise, x: f64, y: f64) -> f64 {
+    let s = (x + y) * F2
+    let i = std.f64.floor(x + s)
+    let j = std.f64.floor(y + s)
+    let t = (i + j) * G2
+    let x0 = x - (i - t)
+    let y0 = y - (j - t)
+    let across: u64 = if x0 > y0 { 1 } else { 0 }
+    let down: u64 = 1 - across
+    let ii = (i.to_i64() & 255).to_u64()
+    let jj = (j.to_i64() & 255).to_u64()
+    let n0 = corner(n, ii + n.permutation[jj].to_u64(), x0, y0)
+    let n1 = corner(n, ii + across + n.permutation[jj + down].to_u64(), x0 - across.to_f64() + G2, y0 - down.to_f64() + G2)
+    let n2 = corner(n, ii + 1 + n.permutation[jj + 1].to_u64(), x0 - 1.0 + 2.0 * G2, y0 - 1.0 + 2.0 * G2)
+    70.0 * (n0 + n1 + n2)
+}
+
+@derive(Copy)
+pub struct Drift { step: u64, frequency: f64, x: f64, y: f64, amount: f64 }
+
+/// Samples every `step` cells and fills between: near-identical for 1/step² of the cost.
+@overflow(wrap)
+pub fn Noise.lay(n: Noise, mut field: Vec<f32>, mut lattice: Vec<f32>, columns: u64, rows: u64, d: Drift) {
+    let step = d.step.to_f64()
+    let width = (columns + d.step - 2) / d.step + 1
+    let height = (rows + d.step - 2) / d.step + 1
+    let half = d.amount * 0.5
+    let spacing = step * d.frequency
+    lattice.clear()
+    for ly in 0..height {
+        let y = ly.to_f64() * spacing + d.y
+        for lx in 0..width {
+            lattice.push((half + half * n.at(lx.to_f64() * spacing + d.x, y)).to_f32())
+        }
+    }
+    let line: Vec<f32> = Vec.filled(width, 0.0)
+    for y in 0..rows {
+        let ly = y / d.step
+        let fy = y.to_f64() / step - ly.to_f64()
+        let above = ly * width
+        let below = if ly + 1 < height { above + width } else { above }
+        for lx in 0..width {
+            let top = lattice[above + lx].to_f64()
+            line[lx] = (top + (lattice[below + lx].to_f64() - top) * fy).to_f32()
+        }
+        for lx in 0..width {
+            let left = line[lx].to_f64()
+            let slope = ((if lx + 1 < width { line[lx + 1].to_f64() } else { left }) - left) / step
+            let value = left
+            for x in lx * d.step..std.num.min(columns, (lx + 1) * d.step) {
+                let i = y * columns + x
+                if value > field[i].to_f64() { field[i] = value.to_f32() }
+                value += slope
+            }
+        }
+    }
+}

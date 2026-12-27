@@ -1,5 +1,3 @@
-import { clamp } from "../lib/clamp.ts";
-
 export type ToyContext = Omit<OffscreenCanvasRenderingContext2D, "canvas">;
 
 export type ToyCanvas = HTMLElement & {
@@ -21,53 +19,6 @@ export type Toy = {
   colors?: readonly string[];
   start(canvas: ToyCanvas): () => void;
 };
-
-export const TUNED_GRID = 80;
-
-const REFERENCE_WIDTH_PX = 1440;
-
-export const cellScale = (designCellPx: number, width: number) =>
-  (designCellPx * width) / REFERENCE_WIDTH_PX;
-
-// Steps at a fixed rate whatever the display's, and never replays more than `maxCatchUpMs`, as after a hidden tab.
-export function fixedStep(stepMs: number, maxCatchUpMs: number) {
-  let last: number | undefined;
-  let owed = 0;
-  return {
-    advance(now: number, step: () => void) {
-      owed = Math.min(
-        owed + (last === undefined ? stepMs : now - last),
-        maxCatchUpMs,
-      );
-      last = now;
-      while (owed >= stepMs) {
-        owed -= stepMs;
-        step();
-      }
-    },
-    restart() {
-      last = undefined;
-    },
-  };
-}
-
-export function frameLoop(step: (now: number) => boolean) {
-  let frame: number | undefined;
-  const tick = (now: number) => {
-    frame = undefined;
-    if (step(now)) wake();
-  };
-  const wake = () => {
-    if (frame === undefined) frame = requestAnimationFrame(tick);
-  };
-  return {
-    wake,
-    stop() {
-      cancelAnimationFrame(frame ?? 0);
-      frame = undefined;
-    },
-  };
-}
 
 type Listener = (event: PointerEvent) => void;
 
@@ -107,12 +58,6 @@ export type CellRect = {
   right: number;
   bottom: number;
 };
-
-export const sameRect = (a: CellRect, b: CellRect) =>
-  a.left === b.left &&
-  a.top === b.top &&
-  a.right === b.right &&
-  a.bottom === b.bottom;
 
 export function pointOn(
   canvas: ToyCanvas,
@@ -154,7 +99,7 @@ export function visibleCells(canvas: ToyCanvas): CellRect {
   if (rect.width === 0 || rect.height === 0) return whole;
   const view = smallViewport();
   const across = (offset: number, extent: number, count: number) =>
-    clamp((offset * count) / extent, 0, count);
+    Math.min(count, Math.max(0, (offset * count) / extent));
   return {
     left: across(view.left - rect.left, rect.width, width),
     top: across(view.top - rect.top, rect.height, height),

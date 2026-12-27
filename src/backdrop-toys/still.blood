@@ -1,0 +1,42 @@
+namespace backdrop.toys
+
+@derive(Copy, Eq)
+pub enum Scene {
+    Peaks
+    Horizon
+    Crags
+}
+
+pub struct Still { size: Size, scene: Scene, seed: u32, visible: Cells }
+
+pub fn Still.new(size: Size, scene: Scene, visible: Cells) -> Still needs { backdrop.Page } {
+    Still { size, scene, seed: (backdrop.Page.random() * 4294967296.0).to_u32(), visible }
+}
+
+@overflow(wrap)
+pub fn Still.frame(s: Still, mut pixels: [u8]) -> u32 {
+    std.slice.fill(mut pixels, 0)
+    let left = backdrop.cell(s.visible.left).to_u64()
+    let top = backdrop.cell(s.visible.top).to_u64()
+    let columns = backdrop.ceil(s.visible.right).to_u64() - left
+    let rows = backdrop.ceil(s.visible.bottom).to_u64() - top
+    if columns == 0 || rows == 0 { return PUT }
+    let cells: Vec<f32> = Vec.filled(columns * rows, 0.0)
+    match s.scene {
+        .Peaks => backdrop.landscape(s.seed, backdrop.PEAKS, columns, rows, s.size.scale(), mut cells),
+        .Horizon => backdrop.landscape(s.seed, backdrop.HORIZON, columns, rows, s.size.scale(), mut cells),
+        .Crags => backdrop.crags(s.seed, columns, rows, s.size.scale(), mut cells),
+    }
+    for y in 0..rows {
+        for x in 0..columns {
+            let alpha = backdrop.byte(cells[y * columns + x].to_f64() * 255.0)
+            paint_white(mut pixels, ((y + top) * s.size.width + x + left) * 4, alpha)
+        }
+    }
+    PUT
+}
+
+pub fn Still.fit(mut s: Still, visible: Cells) -> u32 {
+    s.visible = visible
+    NOW
+}

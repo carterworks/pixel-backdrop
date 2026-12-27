@@ -1,0 +1,277 @@
+namespace backdrop.toys
+
+const GALLERY_COLUMNS: f64 = 240.0
+const STEPS_PER_GENERATION: f64 = 6.0
+const STEPS_PER_HELD_GENERATION: f64 = 36.0
+const TRAIL_DECAY: f64 = 0.94
+const TRAIL_FLOOR: f64 = 0.01
+// A colony never settles on its own, so it is frozen mid-life this long after the last input.
+const AWAKE_MS: f64 = 20000.0
+const SPORE_AFTER_IDLE_MS: f64 = 2500.0
+const SPORE_COOLDOWN_MS: f64 = 1000.0
+const FADING_COLONY: u64 = 25
+const STALLED_GENERATIONS: u64 = 40
+const MIN_SCATTER: f64 = 1.5
+const SPORE_RADIUS: f64 = 3.0
+const TRAIL_LEVEL: f64 = 0.4
+const CURSOR_LEVEL: f64 = 0.6
+
+@derive(Copy)
+struct Spot { x: i64 = 0, y: i64 = 0 }
+
+pub struct Culture {
+    size: Size
+    scale: f64
+    cells: Vec<u8>
+    next: Vec<u8>
+    trail: Vec<f32>
+    zone: Bounds
+    fitted: Option<Cells> = .None
+    time: f64 = 0.0
+    pace: Pace
+    clock: f64 = 0.0
+    population: u64 = 0
+    previous: Option<u64> = .None
+    unchanged: u64 = 0
+    spored_at: Option<f64> = .None
+    last_input: f64 = 0.0
+    awake: bool = true
+    fading: bool = false
+    pointer: Option<Spot> = .None
+    last: Option<Spot> = .None
+    pressed: Option<Spot> = .None
+    held: bool = false
+    hovering: bool = false
+    hover: Option<u64> = .None
+    live: Bounds
+    trails: Bounds
+    dirty: Bounds
+}
+
+pub fn Culture.new(size: Size, visible: Cells) -> Culture {
+    let c = Culture {
+        size,
+        scale: size.width.to_f64() / GALLERY_COLUMNS,
+        cells: Vec.filled(size.area(), 0),
+        next: Vec.filled(size.area(), 0),
+        trail: Vec.filled(size.area(), 0.0),
+        zone: Bounds.whole(size),
+        pace: Pace { step: STEP_MS, most: 250.0 },
+        live: Bounds.none(size),
+        trails: Bounds.none(size),
+        dirty: Bounds.whole(size),
+    }
+    let _ = c.fit(visible)
+    c
+}
+
+pub fn Culture.fit(mut c: Culture, visible: Cells) -> u32 {
+    if c.fitted is .Some(fitted) && fitted == visible { return WAKE }
+    c.fitted = .Some(visible)
+    c.zone = Bounds {
+        left: backdrop.cell(visible.left),
+        top: backdrop.cell(visible.top),
+        right: backdrop.ceil(visible.right) - 1,
+        bottom: backdrop.ceil(visible.bottom) - 1,
+    }
+    for y in 0..c.size.rows() {
+        for x in 0..c.size.columns() {
+            if !c.zone.has(x, y) { c.cells[(y * c.size.columns() + x).to_u64()] = 0 }
+        }
+    }
+    c.dirty = Bounds.whole(c.size)
+    WAKE
+}
+
+priv fn Culture.seed(mut c: Culture, x: i64, y: i64) {
+    if !c.zone.has(x, y) { return }
+    c.cells[(y * c.size.columns() + x).to_u64()] = 1
+    c.live.add(x, y)
+}
+
+priv fn Culture.spore(mut c: Culture) needs { backdrop.Page } {
+    let z = c.zone
+    let x = z.left + backdrop.cell(backdrop.Page.random() * (z.right - z.left + 1).to_f64())
+    let y = z.top + backdrop.cell(backdrop.Page.random() * (z.bottom - z.top + 1).to_f64())
+    let radius = backdrop.nearest(SPORE_RADIUS * c.scale)
+    for dy in -radius..radius + 1 {
+        for dx in -radius..radius + 1 {
+            if backdrop.Page.random() < 0.45 { c.seed(x + dx, y + dy) }
+        }
+    }
+    c.spored_at = .Some(c.time)
+    c.unchanged = 0
+}
+
+priv fn Culture.neighbours(c: Culture, x: i64, y: i64) -> u8 {
+    let width = c.size.width
+    let i = y.to_u64() * width + x.to_u64()
+    let west = x > 0
+    let east = x < c.size.columns() - 1
+    let n: u8 = 0
+    if west { n += c.cells[i - 1] }
+    if east { n += c.cells[i + 1] }
+    if y > 0 {
+        n += c.cells[i - width]
+        if west { n += c.cells[i - width - 1] }
+        if east { n += c.cells[i - width + 1] }
+    }
+    if y < c.size.rows() - 1 {
+        n += c.cells[i + width]
+        if west { n += c.cells[i + width - 1] }
+        if east { n += c.cells[i + width + 1] }
+    }
+    n
+}
+
+@overflow(wrap)
+priv fn Culture.generation(mut c: Culture) {
+    let width = c.size.width
+    c.population = 0
+    let left = backdrop.high(c.live.left - 1, c.zone.left)
+    let top = backdrop.high(c.live.top - 1, c.zone.top)
+    let right = backdrop.low(c.live.right + 1, c.zone.right)
+    let bottom = backdrop.low(c.live.bottom + 1, c.zone.bottom)
+    c.live = Bounds.none(c.size)
+    for y in top..bottom + 1 {
+        for x in left..right + 1 {
+            let i = y.to_u64() * width + x.to_u64()
+            let n = c.neighbours(x, y)
+            if n != 3 && !(n == 2 && c.cells[i] == 1) { continue }
+            c.next[i] = 1
+            c.population += 1
+            c.live.add(x, y)
+        }
+    }
+    std.mem.swap(mut c.cells, mut c.next)
+    for y in top..bottom + 1 {
+        for x in left..right + 1 { c.next[y.to_u64() * width + x.to_u64()] = 0 }
+    }
+    c.unchanged = if c.previous is .Some(previous) && previous == c.population { c.unchanged + 1 } else { 0 }
+    c.previous = .Some(c.population)
+}
+
+priv fn Culture.scatter(mut c: Culture, x: i64, y: i64) needs { backdrop.Page } {
+    c.seed(x, y)
+    if backdrop.Page.random() >= 0.5 { return }
+    let reach = std.f64.max(MIN_SCATTER, c.scale)
+    for _ in 0..2 {
+        let dx = (backdrop.Page.random() * 2.0 - 1.0) * reach
+        let dy = (backdrop.Page.random() * 2.0 - 1.0) * reach
+        c.seed(backdrop.nearest(x.to_f64() + dx), backdrop.nearest(y.to_f64() + dy))
+    }
+}
+
+@overflow(wrap)
+priv fn Culture.fade(mut c: Culture) {
+    c.fading = false
+    let box = Bounds {
+        left: backdrop.low(c.trails.left, c.live.left),
+        top: backdrop.low(c.trails.top, c.live.top),
+        right: backdrop.high(c.trails.right, c.live.right),
+        bottom: backdrop.high(c.trails.bottom, c.live.bottom),
+    }
+    c.trails = Bounds.none(c.size)
+    if box.left > box.right || box.top > box.bottom { return }
+    for y in box.top..box.bottom + 1 {
+        for x in box.left..box.right + 1 {
+            let i = y.to_u64() * c.size.width + x.to_u64()
+            let trail = c.trail[i].to_f64()
+            if c.cells[i] == 1 {
+                c.trail[i] = 1.0
+            } else if trail > 0.0 {
+                c.trail[i] = if trail > TRAIL_FLOOR { (trail * TRAIL_DECAY).to_f32() } else { 0.0 }
+                c.fading = true
+            }
+            if c.trail[i] > 0.0 { c.trails.add(x, y) }
+        }
+    }
+    c.dirty.add(box.left, box.top)
+    c.dirty.add(box.right, box.bottom)
+}
+
+priv fn Culture.step(mut c: Culture) needs { backdrop.Page } {
+    c.time += STEP_MS
+    c.awake = c.time - c.last_input < AWAKE_MS
+    if c.pressed is .Some(at) {
+        c.pressed = .None
+        c.seed(at.x, at.y)
+        c.seed(at.x + 1, at.y)
+        c.seed(at.x, at.y + 1)
+    }
+    if c.held && c.pointer is .Some(here) {
+        let from = c.last ?? here
+        let line = Line.between(from.x, from.y, here.x, here.y)
+        while line.next() is .Some(at) { c.scatter(at.0, at.1) }
+    }
+    c.last = c.pointer
+    c.hovering = c.last.is_some() && !c.held
+    if c.awake {
+        c.clock += 1.0
+        let every = backdrop.round((if c.held { STEPS_PER_HELD_GENERATION } else { STEPS_PER_GENERATION }) / c.scale)
+        if c.clock >= every {
+            c.clock = 0.0
+            c.generation()
+            let rested = if c.spored_at is .Some(at) { c.time - at > SPORE_COOLDOWN_MS } else { true }
+            let fading = c.population < FADING_COLONY || c.unchanged > STALLED_GENERATIONS
+            if c.time - c.last_input > SPORE_AFTER_IDLE_MS && rested && fading { c.spore() }
+        }
+    }
+    c.fade()
+}
+
+priv fn Culture.cursor(c: Culture) -> Option<u64> {
+    if !c.hovering { return .None }
+    let .Some(at) = c.last else { return .None }
+    if !c.zone.has(at.x, at.y) { return .None }
+    let i = (at.y * c.size.columns() + at.x).to_u64()
+    if c.cells[i] == 1 { .None } else { .Some(i) }
+}
+
+priv fn Culture.touch_up(mut c: Culture, cell: Option<u64>) {
+    if cell is .Some(i) { c.dirty.add((i % c.size.width).to_i64(), (i / c.size.width).to_i64()) }
+}
+
+@overflow(wrap)
+pub fn Culture.frame(mut c: Culture, now: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {
+    for _ in 0..c.pace.due(now) { c.step() }
+    let shown = c.cursor()
+    if shown != c.hover {
+        c.touch_up(c.hover)
+        c.touch_up(shown)
+        c.hover = shown
+    }
+    for y in c.dirty.top..c.dirty.bottom + 1 {
+        for x in c.dirty.left..c.dirty.right + 1 {
+            let i = y.to_u64() * c.size.width + x.to_u64()
+            let level = if c.cells[i] == 1 { 1.0 } else if shown is .Some(at) && at == i { CURSOR_LEVEL } else { c.trail[i].to_f64() * TRAIL_LEVEL }
+            paint_white(mut pixels, i * 4, backdrop.byte(level * 255.0))
+        }
+    }
+    c.dirty = Bounds.none(c.size)
+    if c.awake || c.fading { return WAKE | PUT }
+    c.pace.restart()
+    PUT
+}
+
+pub fn Culture.hear(mut c: Culture, e: Event) -> u32 {
+    let here = Spot { x: backdrop.cell(e.x), y: backdrop.cell(e.y) }
+    match e.kind {
+        .Move => {
+            c.pointer = .Some(here)
+            c.last_input = c.time
+        }
+        .Down => {
+            c.pressed = .Some(here)
+            c.held = true
+            if e.touch { c.pointer = .None }
+            c.last_input = c.time
+        }
+        .Lift => {
+            c.held = false
+            if e.touch { c.pointer = .None }
+        }
+        .Leave => c.pointer = .None,
+    }
+    WAKE
+}

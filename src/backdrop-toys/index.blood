@@ -1,0 +1,130 @@
+/// Every toy, in menu order; the first is the default. A toy's place here is its `kind`.
+namespace backdrop.toys
+
+struct Card { id: str, label: str, ghost: str = "", noise: str = "", colors: str = "" }
+
+const CARDS: [Card; 12] = [
+    Card { id: "shimmer", label: "Shimmer", colors: "#6b2cff #c43cff #ff4fc0 #ff9ae0" },
+    Card { id: "pond", label: "Still Pond", ghost: "50", noise: "10", colors: "#06204a #0a5fa8 #1fb5d6 #bff6ff" },
+    Card { id: "pinbed", label: "Pinbed", ghost: "40", noise: "8", colors: "#3a0b52 #a3166b #f2542d #ffd23f" },
+    Card { id: "culture", label: "Culture", ghost: "70", noise: "0", colors: "#0a3d4a #0f8a6a #2fe08a #c6ff4a" },
+    Card { id: "wax", label: "Lamp Wax", ghost: "75", noise: "8", colors: "#4a0418 #c2185b #ff6f3c #ffd166" },
+    Card { id: "silt", label: "Silt", ghost: "55", noise: "12", colors: "#4a2c12 #9c6430 #dcae62 #fff1c7" },
+    Card { id: "mote", label: "Mote", ghost: "55", noise: "10", colors: "#5a2e00 #c46a00 #ffa53a #ffd98a" },
+    Card { id: "peaks", label: "Peaks", colors: "#2b1055 #7a2a8c #e2577a #ffb36b" },
+    Card { id: "horizon", label: "Horizon", colors: "#0e2a47 #2d6e8e #8fc9b9 #f4ecd0" },
+    Card { id: "crags", label: "Crags", colors: "#2a1a12 #7a3e1d #c8743a #f4c38a" },
+    Card { id: "planet", label: "Planet", colors: "#2050d0 #40e0a0 #b0ffd0 #e8fff0 #ffffff" },
+    Card { id: "prism", label: "Prism", ghost: "55", noise: "6" },
+]
+
+/// Says each toy's id, then its label, ghost, noise and colours split by `|`.
+@export("pb_toys")
+pub fn catalogue() needs { backdrop.Page } {
+    for card in CARDS {
+        backdrop.Page.say(card.id)
+        backdrop.Page.say("${card.label}|${card.ghost}|${card.noise}|${card.colors}")
+    }
+}
+
+@export("pb_toy_new")
+pub fn open(kind: u32, width: u32, height: u32, left: f64, top: f64, right: f64, bottom: f64, clock: f64) -> u64 needs { backdrop.Page } {
+    let size = Size { width: width.to_u64(), height: height.to_u64() }
+    let v = Cells { left, top, right, bottom }
+    match kind {
+        0 => std.hot.box_new(Shimmer.new(size)),
+        1 => std.hot.box_new(Pond.new(size, v, clock)),
+        2 => std.hot.box_new(Pinbed.new(size, v)),
+        3 => std.hot.box_new(Culture.new(size, v)),
+        4 => std.hot.box_new(Wax.new(size, v, clock)),
+        5 => std.hot.box_new(Silt.new(size, v)),
+        6 => std.hot.box_new(Mote.new(size, v)),
+        7 => std.hot.box_new(Still.new(size, .Peaks, v)),
+        8 => std.hot.box_new(Still.new(size, .Horizon, v)),
+        9 => std.hot.box_new(Still.new(size, .Crags, v)),
+        10 => std.hot.box_new(Planet.new(size, v, clock)),
+        _ => std.hot.box_new(Prism.new(size, v)),
+    }
+}
+
+@export("pb_toy_first")
+pub fn first(kind: u32) -> u32 {
+    match kind {
+        5 => WAKE | FIT,
+        7 | 8 | 9 => NOW,
+        _ => WAKE,
+    }
+}
+
+priv fn turn<T: std.Storable>(toy: u64, mut pixels: [u8], step: (mut T, mut [u8]) -> u32) -> u32 {
+    let t = std.hot.box_take<T>(toy)
+    let asks = step(mut t, mut pixels)
+    std.hot.box_put(toy, move t)
+    asks
+}
+
+@export("pb_toy_frame")
+pub fn frame(kind: u32, toy: u64, now: f64, clock: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {
+    match kind {
+        0 => turn<Shimmer>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        1 => turn<Pond>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        2 => turn<Pinbed>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        3 => turn<Culture>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        4 => turn<Wax>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        5 => turn<Silt>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        6 => turn<Mote>(toy, mut pixels) { t, p => t.frame(clock, mut p) },
+        7 | 8 | 9 => turn<Still>(toy, mut pixels) { t, p => t.frame(mut p) },
+        10 => turn<Planet>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+        _ => turn<Prism>(toy, mut pixels) { t, p => t.frame(now, mut p) },
+    }
+}
+
+@export("pb_toy_hear")
+pub fn hear(kind: u32, toy: u64, what: u32, x: f64, y: f64, touch: bool, clock: f64) -> u32 {
+    let did: Kind = match what {
+        0 => .Move,
+        1 => .Down,
+        2 => .Lift,
+        _ => .Leave,
+    }
+    let e = Event { kind: did, x, y, touch, clock }
+    match kind {
+        0 => std.hot.with_box_mut<Shimmer, u32>(toy) { t => t.hear(e) },
+        1 => std.hot.with_box_mut<Pond, u32>(toy) { t => t.hear(e) },
+        2 => std.hot.with_box_mut<Pinbed, u32>(toy) { t => t.hear(e) },
+        3 => std.hot.with_box_mut<Culture, u32>(toy) { t => t.hear(e) },
+        4 => std.hot.with_box_mut<Wax, u32>(toy) { t => t.hear(e) },
+        5 => std.hot.with_box_mut<Silt, u32>(toy) { t => t.hear(e) },
+        6 => std.hot.with_box_mut<Mote, u32>(toy) { t => t.hear(e) },
+        7 | 8 | 9 => 0,
+        10 => std.hot.with_box_mut<Planet, u32>(toy) { t => t.hear(e) },
+        _ => std.hot.with_box_mut<Prism, u32>(toy) { t => t.hear(e) },
+    }
+}
+
+@export("pb_toy_fit")
+pub fn fit(kind: u32, toy: u64, left: f64, top: f64, right: f64, bottom: f64) -> u32 {
+    let v = Cells { left, top, right, bottom }
+    match kind {
+        0 => 0,
+        1 => std.hot.with_box_mut<Pond, u32>(toy) { t => t.fit(v) },
+        2 => std.hot.with_box_mut<Pinbed, u32>(toy) { t => t.fit(v) },
+        3 => std.hot.with_box_mut<Culture, u32>(toy) { t => t.fit(v) },
+        4 => std.hot.with_box_mut<Wax, u32>(toy) { t => t.fit(v) },
+        5 => std.hot.with_box_mut<Silt, u32>(toy) { t => t.fit(v) },
+        6 => std.hot.with_box_mut<Mote, u32>(toy) { t => t.fit(v) },
+        7 | 8 | 9 => std.hot.with_box_mut<Still, u32>(toy) { t => t.fit(v) },
+        10 => std.hot.with_box_mut<Planet, u32>(toy) { t => t.fit(v) },
+        _ => std.hot.with_box_mut<Prism, u32>(toy) { t => t.fit(v) },
+    }
+}
+
+@export("pb_toy_delay")
+pub fn delay(kind: u32, toy: u64) -> f64 {
+    match kind {
+        1 => std.hot.with_box_mut<Pond, f64>(toy) { t => t.delay },
+        2 => std.hot.with_box_mut<Pinbed, f64>(toy) { t => t.delay },
+        5 => std.hot.with_box_mut<Silt, f64>(toy) { t => t.delay },
+        _ => 0.0,
+    }
+}

@@ -1,0 +1,123 @@
+namespace backdrop
+
+@derive(Copy, Eq)
+pub struct Rgb { r: f64, g: f64, b: f64 }
+
+@derive(Copy)
+pub struct Paint { colour: Rgb, alpha: f64 }
+
+/// Plain paint stands in for a blend mode, which software rendering re-blends on every present.
+pub fn multiply_overlay(base: Rgb, factor: Rgb) -> Paint {
+    let strongest = std.f64.min(factor.r, std.f64.min(factor.g, factor.b))
+    let alpha = 1.0 - strongest
+    if alpha == 0.0 { return Paint { colour: Rgb { r: 0.0, g: 0.0, b: 0.0 }, alpha } }
+    Paint {
+        colour: Rgb {
+            r: base.r * (factor.r - strongest) / alpha,
+            g: base.g * (factor.g - strongest) / alpha,
+            b: base.b * (factor.b - strongest) / alpha,
+        },
+        alpha,
+    }
+}
+
+priv fn digit(c: u8) -> Option<u32> {
+    if c >= '0' && c <= '9' { return .Some((c - '0').to_u32()) }
+    let lower = c | 32
+    if lower >= 'a' && lower <= 'f' { .Some((lower - 'a').to_u32() + 10) } else { .None }
+}
+
+pub fn Rgb.of(packed: u32) -> Rgb {
+    Rgb { r: (packed >> 16).to_f64(), g: ((packed >> 8) & 255).to_f64(), b: (packed & 255).to_f64() }
+}
+
+pub fn Rgb.hex(value: str) -> Option<Rgb> {
+    let hex = value.trim()
+    if (hex.len() != 4 && hex.len() != 7) || hex.byte(0) != '#' { return .None }
+    let packed: u32 = 0
+    for i in 1..hex.len() {
+        let .Some(d) = digit(hex.byte(i)) else { return .None }
+        packed = if hex.len() == 4 { packed << 8 | d << 4 | d } else { packed << 4 | d }
+    }
+    .Some(Rgb.of(packed))
+}
+
+pub fn Rgb.css(value: str) -> Rgb needs { Page } {
+    Rgb.hex(value) ?? Rgb.of(Page.colour(value))
+}
+
+pub struct Pairs { of: Map<str, str> }
+
+pub fn Pairs.read(wire: [u8]) -> Pairs {
+    let of: Map<str, str> = Map.new()
+    let parts: Vec<str> = []
+    let start: u64 = 0
+    for i in 0..wire.len() {
+        if wire[i] != 0 { continue }
+        parts.push(std.text.from_utf8_lossy(wire[start..i]))
+        start = i + 1
+    }
+    for k in 0..parts.len() / 2 { of.insert(parts[k * 2].clone(), parts[k * 2 + 1].clone()) }
+    Pairs { of }
+}
+
+pub fn Pairs.get(p: Pairs, key: str) -> Option<str> { p.of.lookup(key) }
+pub fn Pairs.has(p: Pairs, key: str) -> bool { p.of.contains(key) }
+
+priv fn digits(s: str, from: u64) -> u64 {
+    for i in from..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return i } }
+    s.len()
+}
+
+priv fn signed(s: str, at: u64) -> u64 {
+    if at < s.len() && (s.byte(at) == '-' || s.byte(at) == '+') { at + 1 } else { at }
+}
+
+/// The number a value starts with, as `Number.parseFloat` reads it.
+pub fn Pairs.number(p: Pairs, key: str) -> Option<f64> {
+    let .Some(value) = p.get(key) else { return .None }
+    let s = value.trim()
+    let first = signed(s, 0)
+    let point = digits(s, first)
+    let end = if point < s.len() && s.byte(point) == '.' { digits(s, point + 1) } else { point }
+    if end - first == (if end > point { 1 } else { 0 }) { return .None }
+    let from: u64 = if s.starts_with("+") { 1 } else { 0 }
+    let mantissa = tidy(s[from..end])
+    if end < s.len() && (s.byte(end) | 32) == 'e' {
+        let power = signed(s, end + 1)
+        let to = digits(s, power)
+        if to > power { mantissa.push(s[end..to]) }
+    }
+    finite(mantissa)
+}
+
+priv fn finite(s: str) -> Option<f64> {
+    let value = try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => return .None }
+    if value.abs() < std.f64.INFINITY { .Some(value) } else { .None }
+}
+
+// `.5` and `5.` are numbers to a page, but not to every parser.
+priv fn tidy(s: str) -> str {
+    let out = if s.starts_with("-") { "-0" } else { "0" }
+    out.push(if s.starts_with("-") { s[1..] } else { s })
+    if s.ends_with(".") { out.push("0") }
+    out
+}
+
+/// `Number.parseInt`, which stops at the first character that is not a digit.
+pub fn Pairs.whole(p: Pairs, key: str) -> Option<f64> {
+    let .Some(value) = p.get(key) else { return .None }
+    let s = value.trim()
+    let first = signed(s, 0)
+    let end = digits(s, first)
+    if end == first { return .None }
+    let from: u64 = if s.starts_with("+") { 1 } else { 0 }
+    finite(s[from..end])
+}
+
+pub fn put(mut wire: str, key: str, value: str) {
+    wire.push(key)
+    wire.push("\0")
+    wire.push(value)
+    wire.push("\0")
+}

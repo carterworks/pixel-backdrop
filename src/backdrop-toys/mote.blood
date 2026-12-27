@@ -1,0 +1,306 @@
+namespace backdrop.toys
+
+const STAND: [str; 7] = ["..#..#..", ".######.", "########", "########", "########", ".######.", ".#....#."]
+const STRIDE: [str; 7] = ["..#..#..", ".######.", "########", "########", "########", ".######.", "..#..#.."]
+const CURLED: [str; 4] = ["..####..", ".######.", "########", "########"]
+const EXHALED: [str; 4] = ["...##...", ".######.", "########", "########"]
+const HEART: [str; 4] = [".#.#.", "#####", ".###.", "..#."]
+const ZED: [str; 3] = ["###", ".#.", "###"]
+const TUFTS: [i64; 15] = [3, 4, 11, 19, 20, 27, 34, 35, 43, 51, 52, 59, 66, 67, 75]
+const TUFT_PERIOD: i64 = 80
+const SPRITE_HALF_WIDTH: f64 = 4.0
+const EDGE_MARGIN: f64 = 5.0
+const SPRITE_CELL_PX: f64 = 9.0
+const GROUND_INSET: f64 = 7.0
+const MAX_CRUMBS: u64 = 6
+const EAT_DISTANCE: f64 = 1.5
+const ARRIVE_DISTANCE: f64 = 1.2
+const CRUMB_PATIENCE: i64 = 480
+const CRUMB_FADE: i64 = 40
+const RUB_WINDOW_MS: f64 = 900.0
+const LONELY_MS: f64 = 7000.0
+const DROWSY_STEPS: i64 = 120
+const NAP_BREATH_STEPS: i64 = 140
+const BLINK_PERIOD_MS: f64 = 3400.0
+const BLINK_MS: f64 = 130.0
+
+@derive(Copy)
+struct Crumb { x: f64, y: f64, vy: f64 = 0.0, patience: i64 = CRUMB_PATIENCE, fade: i64 = CRUMB_FADE }
+
+@derive(Copy)
+struct Floater { heart: bool, x: f64, y: f64, life: i64 = 150 }
+
+pub struct Mote {
+    size: Size
+    block: i64
+    visible: Cells
+    low: f64 = 0.0
+    high: f64 = 0.0
+    ground: f64 = 0.0
+    x: f64 = 0.0
+    hop: f64 = 0.0
+    vy: f64 = 0.0
+    face: f64 = 0.0
+    asleep: bool = true
+    breath: i64 = 0
+    walk: i64 = 0
+    happy: i64 = 0
+    drowsy: i64 = 0
+    startle: i64 = 0
+    last_dir: f64 = 0.0
+    rubs: [f64; 4] = [std.f64.NEG_INFINITY; 4]
+    rub: u64 = 0
+    crumbs: Vec<Crumb> = []
+    floaters: Vec<Floater> = []
+    pointer: Option<Point> = .None
+    seen_x: Option<f64> = .None
+    press: Option<Point> = .None
+    now: f64 = 0.0
+    last_input: f64 = 0.0
+    pace: Pace
+}
+
+pub fn Mote.new(size: Size, visible: Cells) -> Mote {
+    let m = Mote {
+        size,
+        block: backdrop.high(1, backdrop.nearest(size.cell(SPRITE_CELL_PX))),
+        visible,
+        pace: Pace { step: STEP_MS, most: 5.0 * STEP_MS },
+    }
+    let _ = m.fit(visible)
+    m.x = m.low + 0.62 * (m.high - m.low)
+    m
+}
+
+pub fn Mote.fit(mut m: Mote, v: Cells) -> u32 {
+    let block = m.block.to_f64()
+    m.visible = Cells { left: v.left / block, top: v.top / block, right: v.right / block, bottom: v.bottom / block }
+    m.ground = std.f64.floor(m.visible.bottom) - GROUND_INSET
+    m.low = m.visible.left + EDGE_MARGIN
+    m.high = std.f64.max(m.low, m.visible.right - EDGE_MARGIN)
+    WAKE
+}
+
+priv fn Mote.top(m: Mote) -> f64 { m.ground - (if m.asleep { 4.0 } else { 7.0 }) + backdrop.round(m.hop) }
+priv fn Mote.under(m: Mote, p: Point) -> bool { (p.x - m.x).abs() < 6.0 && p.y > m.top() - 2.0 && p.y < m.ground + 1.0 }
+priv fn Mote.heart(mut m: Mote) { m.floaters.push(Floater { heart: true, x: m.x - 2.0, y: m.top() - 6.0 }) }
+priv fn Mote.leap(mut m: Mote, vy: f64) { if m.hop == 0.0 && m.vy == 0.0 { m.vy = vy } }
+
+priv fn Mote.rouse(mut m: Mote) {
+    m.asleep = false
+    m.leap(-0.8)
+    m.startle = 40
+    m.drowsy = 0
+}
+
+priv fn Mote.tap(mut m: Mote, at: Point) {
+    if m.under(at) {
+        if m.asleep { return m.rouse() }
+        m.leap(-0.7)
+        m.happy = backdrop.high(m.happy, 40)
+        m.heart()
+    } else if m.crumbs.len() < MAX_CRUMBS {
+        m.crumbs.push(Crumb { x: backdrop.clamp(at.x, m.low, m.high), y: std.f64.min(at.y, m.ground - 1.0) })
+        if m.asleep { m.rouse() }
+    }
+}
+
+priv fn Mote.feel_rubs(mut m: Mote) {
+    if m.pointer is .Some(at) && !m.asleep && m.under(at) {
+        let dir = backdrop.sign(at.x - (m.seen_x ?? at.x))
+        if dir != 0.0 && dir != m.last_dir {
+            m.rubs[m.rub] = m.now
+            m.rub = (m.rub + 1) % 4
+            m.last_dir = dir
+        }
+    }
+    m.seen_x = if m.pointer is .Some(at) { .Some(at.x) } else { .None }
+    let enough = true
+    for at in m.rubs { if m.now - at >= RUB_WINDOW_MS { enough = false } }
+    if enough {
+        m.happy = 120
+        m.rubs = [std.f64.NEG_INFINITY; 4]
+    }
+    if m.happy > 0 {
+        m.happy -= 1
+        if m.happy % 30 == 29 { m.heart() }
+    }
+}
+
+priv fn Mote.drop_crumbs(mut m: Mote) {
+    let floor = m.ground - 1.0
+    let i = m.crumbs.len()
+    while i > 0 {
+        i -= 1
+        let crumb = m.crumbs[i]
+        crumb.x = backdrop.clamp(crumb.x, m.low, m.high)
+        if crumb.y < floor {
+            crumb.vy += 0.02
+            crumb.y = std.f64.min(crumb.y + crumb.vy, floor)
+        } else if crumb.patience > 0 && !m.asleep {
+            crumb.patience -= 1
+            if crumb.patience == 0 { m.leap(-0.3) }
+        } else if crumb.patience == 0 {
+            crumb.fade -= 1
+        }
+        m.crumbs[i] = crumb
+        if crumb.fade <= 0 { let _ = m.crumbs.try_remove(i) }
+    }
+}
+
+priv fn Mote.breathe(mut m: Mote) {
+    if m.breath >= NAP_BREATH_STEPS { return }
+    m.breath += 1
+    if m.breath % 110 == 0 { m.floaters.push(Floater { heart: false, x: m.x + 2.0, y: m.top() - 4.0 }) }
+}
+
+priv fn Mote.nearest_crumb(m: Mote) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..m.crumbs.len() {
+        let c = m.crumbs[i]
+        if c.y < m.ground - 1.0 || c.patience <= 0 { continue }
+        if found is .Some(best) && (c.x - m.x).abs() >= (m.crumbs[best].x - m.x).abs() { continue }
+        found = .Some(i)
+    }
+    found
+}
+
+priv fn Mote.roam(mut m: Mote) {
+    let crumb = m.nearest_crumb()
+    let target: Option<f64> = if crumb is .Some(i) { .Some(m.crumbs[i].x) } else if m.pointer is .Some(at) { .Some(backdrop.clamp(at.x, m.low, m.high)) } else { .None }
+    if target is .Some(to) && (to - m.x).abs() > ARRIVE_DISTANCE {
+        m.face = backdrop.sign(to - m.x)
+        m.x += m.face * (if m.happy > 0 || crumb.is_some() { 0.28 } else { 0.18 })
+        m.walk += 1
+    } else {
+        m.walk = 0
+        m.face = if m.pointer is .Some(at) { backdrop.sign(backdrop.round(at.x - m.x)) } else { 0.0 }
+    }
+    if crumb is .Some(i) && (m.crumbs[i].x - m.x).abs() < EAT_DISTANCE {
+        let _ = m.crumbs.try_remove(i)
+        m.happy = backdrop.high(m.happy, 60)
+        m.leap(-0.6)
+        m.heart()
+    }
+    let settled = m.crumbs.len() == 0 && m.happy <= 0
+    m.drowsy = if m.now - m.last_input > LONELY_MS && settled { m.drowsy + 1 } else { 0 }
+    if m.drowsy > DROWSY_STEPS {
+        m.asleep = true
+        m.breath = 0
+    }
+}
+
+priv fn Mote.step(mut m: Mote) {
+    if m.press is .Some(at) {
+        m.press = .None
+        m.tap(at)
+    }
+    m.feel_rubs()
+    if m.startle > 0 { m.startle -= 1 }
+    m.drop_crumbs()
+    if m.asleep { m.breathe() } else { m.roam() }
+    m.x = backdrop.clamp(m.x, m.low, m.high)
+    if m.hop < 0.0 || m.vy < 0.0 {
+        m.vy += 0.05
+        m.hop += m.vy
+        if m.hop >= 0.0 {
+            m.hop = 0.0
+            m.vy = 0.0
+        }
+    }
+    let i = m.floaters.len()
+    while i > 0 {
+        i -= 1
+        let bit = m.floaters[i]
+        bit.life -= 1
+        bit.y -= 0.06
+        bit.x += std.f64.sin(bit.life.to_f64() / 14.0) * 0.03
+        m.floaters[i] = bit
+        if bit.life <= 0 { let _ = m.floaters.try_remove(i) }
+    }
+}
+
+@overflow(wrap)
+priv fn Mote.stamp(m: Mote, x: f64, y: f64, value: f64, overwrite: bool, mut pixels: [u8]) {
+    let left = backdrop.nearest(x) * m.block
+    let top = backdrop.nearest(y) * m.block
+    let alpha = backdrop.byte(backdrop.round(value * 255.0))
+    for cy in backdrop.high(0, top)..backdrop.low(m.size.rows(), top + m.block) {
+        for cx in backdrop.high(0, left)..backdrop.low(m.size.columns(), left + m.block) {
+            let i = (cy * m.size.columns() + cx).to_u64() * 4
+            if overwrite || pixels[i + 3] < alpha { paint_white(mut pixels, i, alpha) }
+        }
+    }
+}
+
+priv fn Mote.sprite(m: Mote, glyph: [str], x: f64, y: f64, value: f64, mut pixels: [u8]) {
+    for r in 0..glyph.len() {
+        for k in 0..glyph[r].len() {
+            if glyph[r].byte(k) == '#' { m.stamp(x + k.to_f64(), y + r.to_f64(), value, false, mut pixels) }
+        }
+    }
+}
+
+priv fn Mote.paint(m: Mote, mut pixels: [u8]) {
+    std.slice.fill(mut pixels, 0)
+    let across = (m.size.columns() + m.block - 1) / m.block
+    for x in 0..across { m.stamp(x.to_f64(), m.ground, 0.5, false, mut pixels) }
+    for n in 0..(across + TUFT_PERIOD - 1) / TUFT_PERIOD {
+        for k in 0..TUFTS.len() {
+            let x = (n * TUFT_PERIOD + TUFTS[k]).to_f64()
+            m.stamp(x, m.ground - 1.0, 0.35, false, mut pixels)
+            if k % 3 == 0 { m.stamp(x, m.ground - 2.0, 0.35, false, mut pixels) }
+        }
+    }
+    for crumb in m.crumbs {
+        let value = if crumb.patience > 0 { 0.85 } else { 0.85 * crumb.fade.to_f64() / CRUMB_FADE.to_f64() }
+        m.stamp(crumb.x, crumb.y, value, false, mut pixels)
+    }
+    let left = backdrop.round(m.x) - SPRITE_HALF_WIDTH
+    let top = m.top()
+    if m.asleep {
+        let exhaling = m.breath / 70 % 2 == 1
+        m.sprite(if exhaling { EXHALED } else { CURLED }, left, top, 1.0, mut pixels)
+        m.stamp(left + 2.0, top + 2.0, 0.45, true, mut pixels)
+        m.stamp(left + 5.0, top + 2.0, 0.45, true, mut pixels)
+    } else {
+        m.sprite(if m.walk / 7 % 2 == 1 { STRIDE } else { STAND }, left, top, 1.0, mut pixels)
+        let look_up = m.pointer is .Some(at) && at.y < top - 4.0 && (at.x - m.x).abs() < 10.0
+        let row = top + (if look_up { 2.0 } else { 3.0 })
+        let closed = m.happy > 0 || m.now % BLINK_PERIOD_MS < BLINK_MS
+        for side in [2.0f64, 5.0f64] {
+            let x = left + side + m.face
+            m.stamp(x, row, if closed { 0.45 } else { 0.0 }, true, mut pixels)
+            if m.startle > 0 { m.stamp(x, row - 1.0, 0.0, true, mut pixels) }
+        }
+    }
+    for bit in m.floaters {
+        let value = 0.65 * (bit.life.to_f64() / 150.0)
+        if bit.heart { m.sprite(HEART, bit.x, bit.y, value, mut pixels) } else { m.sprite(ZED, bit.x, bit.y, value, mut pixels) }
+    }
+}
+
+pub fn Mote.frame(mut m: Mote, clock: f64, mut pixels: [u8]) -> u32 {
+    m.now = clock
+    for _ in 0..m.pace.due(clock) { m.step() }
+    m.paint(mut pixels)
+    if m.press.is_some() || !m.asleep || m.breath < NAP_BREATH_STEPS || m.floaters.len() > 0 { return WAKE | PUT }
+    m.pace.restart()
+    PUT
+}
+
+pub fn Mote.hear(mut m: Mote, e: Event) -> u32 {
+    let block = m.block.to_f64()
+    let here = Point { x: e.x / block, y: e.y / block }
+    match e.kind {
+        .Move => if !e.touch { m.pointer = .Some(here) },
+        .Down => {
+            m.press = .Some(here)
+            if !e.touch { m.pointer = .Some(here) }
+        }
+        .Lift => if e.touch { m.pointer = .None },
+        .Leave => m.pointer = .None,
+    }
+    m.last_input = e.clock
+    WAKE
+}

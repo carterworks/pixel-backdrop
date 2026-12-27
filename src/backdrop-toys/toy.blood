@@ -1,0 +1,114 @@
+namespace backdrop.toys
+
+pub const STEP_MS: f64 = 1000.0 / 60.0
+
+pub const WAKE: u32 = 1
+pub const PUT: u32 = 2
+pub const SLEEP: u32 = 4
+pub const NOW: u32 = 8
+pub const FIT: u32 = 16
+pub const CAPTURE: u32 = 32
+
+@derive(Copy)
+pub struct Point { x: f64 = 0.0, y: f64 = 0.0 }
+
+@derive(Copy, Eq)
+pub struct Cells { left: f64, top: f64, right: f64, bottom: f64 }
+
+@derive(Copy)
+pub struct Bounds { left: i64, top: i64, right: i64, bottom: i64 }
+
+pub fn Bounds.none(size: Size) -> Bounds { Bounds { left: size.columns(), top: size.rows(), right: -1, bottom: -1 } }
+pub fn Bounds.whole(size: Size) -> Bounds { Bounds { left: 0, top: 0, right: size.columns() - 1, bottom: size.rows() - 1 } }
+pub fn Bounds.add(mut b: Bounds, x: i64, y: i64) {
+    b.left = backdrop.low(b.left, x)
+    b.top = backdrop.low(b.top, y)
+    b.right = backdrop.high(b.right, x)
+    b.bottom = backdrop.high(b.bottom, y)
+}
+pub fn Bounds.has(b: Bounds, x: i64, y: i64) -> bool { x >= b.left && x <= b.right && y >= b.top && y <= b.bottom }
+
+@derive(Copy, Eq)
+pub enum Kind {
+    Move
+    Down
+    Lift
+    Leave
+}
+
+@derive(Copy)
+pub struct Event { kind: Kind, x: f64, y: f64, touch: bool, clock: f64 }
+
+@derive(Copy)
+pub struct Size { width: u64, height: u64 }
+
+pub fn Size.area(s: Size) -> u64 { s.width * s.height }
+pub fn Size.columns(s: Size) -> i64 { s.width.to_i64() }
+pub fn Size.rows(s: Size) -> i64 { s.height.to_i64() }
+pub fn Size.scale(s: Size) -> f64 { s.width.to_f64() / 80.0 }
+/// A cell drawn at `px` on a 1440-pixel-wide page, in cells here.
+pub fn Size.cell(s: Size, px: f64) -> f64 { px * s.width.to_f64() / 1440.0 }
+
+/// Steps at a fixed rate whatever the display's, and never replays more than `most`, as after a hidden tab.
+pub struct Pace { step: f64, most: f64, last: Option<f64> = .None, owed: f64 = 0.0 }
+
+pub fn Pace.due(mut p: Pace, now: f64) -> u64 {
+    let since = if p.last is .Some(last) { now - last } else { p.step }
+    p.owed = std.f64.min(p.owed + since, p.most)
+    p.last = .Some(now)
+    let steps: u64 = 0
+    while p.owed >= p.step {
+        p.owed -= p.step
+        steps += 1
+    }
+    steps
+}
+
+pub fn Pace.restart(mut p: Pace) { p.last = .None }
+
+pub struct Line {
+    priv x: i64
+    priv y: i64
+    priv end_x: i64
+    priv end_y: i64
+    priv dx: i64
+    priv dy: i64
+    priv error: i64
+    priv done: bool = false
+}
+
+pub fn Line.between(x: i64, y: i64, end_x: i64, end_y: i64) -> Line {
+    let dx = (end_x - x).abs()
+    let dy = -(end_y - y).abs()
+    Line { x, y, end_x, end_y, dx, dy, error: dx + dy }
+}
+
+pub fn Line.next(mut l: Line) -> Option<(i64, i64)> {
+    if l.done { return .None }
+    let at = (l.x, l.y)
+    l.done = l.x == l.end_x && l.y == l.end_y
+    let twice = 2 * l.error
+    if twice >= l.dy {
+        l.error += l.dy
+        l.x += if l.x < l.end_x { 1 } else { -1 }
+    }
+    if twice <= l.dx {
+        l.error += l.dx
+        l.y += if l.y < l.end_y { 1 } else { -1 }
+    }
+    .Some(at)
+}
+
+@inline
+pub fn paint_white(mut pixels: [u8], i: u64, alpha: u8) {
+    pixels[i] = 255
+    pixels[i + 1] = 255
+    pixels[i + 2] = 255
+    pixels[i + 3] = alpha
+}
+
+@inline
+pub fn plot(mut pixels: [u8], cell: u64, opacity: f64) {
+    let i = cell * 4
+    if opacity > pixels[i + 3].to_f64() { paint_white(mut pixels, i, backdrop.byte(opacity)) }
+}

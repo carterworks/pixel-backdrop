@@ -1,0 +1,46 @@
+namespace backdrop.toys
+
+const CLIP: f64 = 0.01
+
+priv fn level_at(counts: [u32], opaque: u32, share: f64) -> f64 {
+    let seen: u32 = 0
+    for level in 0..255 {
+        seen += counts[level]
+        if seen.to_f64() > share * opaque.to_f64() { return level.to_f64() }
+    }
+    255.0
+}
+
+@overflow(wrap)
+// A photo's tones crowd the middle, which a palette of few levels would round to one or two.
+@export("pb_clarify")
+pub fn clarify(width: u32, mut pixels: [u8]) {
+    let source: Vec<u8> = Vec.from_fn(pixels.len()) { i => pixels[i] }
+    let columns = width.to_i64()
+    let rows = pixels.len().to_i64() / 4 / columns
+    let counts: Vec<u32> = Vec.filled(256, 0)
+    let opaque: u32 = 0
+    for y in 0..rows {
+        for x in 0..columns {
+            let i = ((y * columns + x) * 4).to_u64()
+            for c in 0..3 {
+                let sum: u64 = 0
+                for near_y in y - 1..y + 2 {
+                    let row = backdrop.high(0, backdrop.low(near_y, rows - 1)) * columns
+                    for near_x in x - 1..x + 2 {
+                        let at = row + backdrop.high(0, backdrop.low(near_x, columns - 1))
+                        sum += source[at.to_u64() * 4 + c].to_u64()
+                    }
+                }
+                pixels[i + c] = backdrop.byte(2.0 * source[i + c].to_f64() - sum.to_f64() / 9.0)
+            }
+            if pixels[i + 3] == 0 { continue }
+            opaque += 1
+            let luma = pixels[i].to_f64() * 0.2126 + pixels[i + 1].to_f64() * 0.7152 + pixels[i + 2].to_f64() * 0.0722
+            counts[backdrop.nearest(luma).to_u64()] += 1
+        }
+    }
+    let low = level_at(counts, opaque, CLIP)
+    let gain = 255.0 / std.f64.max(1.0, level_at(counts, opaque, 1.0 - CLIP) - low)
+    for i in 0..pixels.len() { if i % 4 != 3 { pixels[i] = backdrop.byte((pixels[i].to_f64() - low) * gain) } }
+}

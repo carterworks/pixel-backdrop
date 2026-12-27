@@ -1,0 +1,231 @@
+namespace backdrop.canvas
+
+@derive(Copy, Eq)
+enum Rate {
+    Still
+    Idle
+    Active
+}
+
+const MAX_NOISE_STEP: f64 = 4.0
+// Fewer samples per feature visibly flatten its peaks.
+const NOISE_SAMPLES_PER_FEATURE: f64 = 7.5
+
+struct Haze {
+    noise: backdrop.Noise
+    field: Vec<f32> = []
+    lattice: Vec<f32> = []
+    clock: f64 = 0.0
+    amount: f64 = 0.0
+    speed: f64 = 0.0
+    feature: f64 = 8.0
+}
+
+fn Haze.configure(mut h: Haze, data: backdrop.Pairs) {
+    h.amount = backdrop.clamp(data.number("data-noise") ?? 0.0, 0.0, 100.0) / 100.0
+    h.speed = data.number("data-noise-speed") ?? 0.0
+    h.feature = std.f64.max(1.0, data.number("data-noise-scale") ?? 8.0)
+}
+
+@overflow(wrap)
+fn Haze.apply(mut h: Haze, mut pixels: [u8], width: u64, elapsed: f64) -> Rate {
+    let area = pixels.len() / 4
+    if h.field.len() != area { h.field = Vec.filled(area, 0.0) }
+    std.slice.fill(mut h.field, 0.0)
+    h.clock += elapsed
+    let drift = h.clock * h.speed * 0.00005
+    let at = backdrop.Drift {
+        step: backdrop.clamp(std.f64.floor(h.feature / NOISE_SAMPLES_PER_FEATURE), 1.0, MAX_NOISE_STEP).to_u64(),
+        frequency: 1.0 / h.feature,
+        x: drift + backdrop.NOISE_OFFSET_X,
+        y: drift * 0.5 + backdrop.NOISE_OFFSET_Y,
+        amount: h.amount,
+    }
+    h.noise.lay(mut h.field, mut h.lattice, width, area / width, at)
+    for cell in 0..area {
+        let level = h.field[cell].to_f64() * 255.0
+        // Over black, so a transparent pixel takes the noise rather than hiding it.
+        let opacity = pixels[cell * 4 + 3].to_f64() / 255.0
+        for i in cell * 4..cell * 4 + 3 { pixels[i] = backdrop.byte(std.f64.max(pixels[i].to_f64() * opacity, level)) }
+        pixels[cell * 4 + 3] = 255
+    }
+    if h.speed > 0.0 { .Idle } else { .Still }
+}
+
+const BAYER: [f64; 16] = [
+    0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0,
+]
+
+struct Palette {
+    base: Option<str> = .None
+    ink: Option<str> = .None
+    stops: str = ""
+    steps: f64 = 0.0
+    dither: bool = false
+    invert: bool = false
+    stale: bool = true
+    table: Vec<u8>
+}
+
+fn Palette.on(p: Palette) -> bool { p.base.is_some() && p.ink.is_some() }
+
+fn Palette.configure(mut p: Palette, data: backdrop.Pairs) {
+    let levels = data.whole("data-palette-levels") ?? 0.0
+    let steps = if levels >= 2.0 { levels - 1.0 } else { 0.0 }
+    let base = data.get("data-palette-base")
+    let ink = data.get("data-palette-ink")
+    let stops = data.get("data-palette-stops") ?? ""
+    if base != p.base || ink != p.ink || stops != p.stops || steps != p.steps { p.stale = true }
+    p.base = move base
+    p.ink = move ink
+    p.stops = move stops
+    p.steps = steps
+    p.dither = data.has("data-palette-dither")
+    p.invert = data.has("data-palette-invert")
+}
+
+priv fn Palette.mix(mut p: Palette) needs { backdrop.Page } {
+    let colours: Vec<backdrop.Rgb> = [backdrop.Rgb.css(p.base ?? "")]
+    for stop in p.stops.split(" ") { if stop.len() > 0 { colours.push(backdrop.Rgb.css(stop)) } }
+    colours.push(backdrop.Rgb.css(p.ink ?? ""))
+    let segments = colours.len() - 1
+    p.table.clear()
+    for level in 0..256 {
+        let tone = level.to_f64()
+        let shade = if p.steps > 0.0 { backdrop.round(tone * p.steps / 255.0) * 255.0 / p.steps } else { tone }
+        let place = shade * segments.to_f64() / 255.0
+        let segment = std.num.min(place.to_u64(), segments - 1)
+        let from = colours[segment]
+        let to = colours[segment + 1]
+        let along = place - segment.to_f64()
+        p.table.push(backdrop.byte(from.r + (to.r - from.r) * along))
+        p.table.push(backdrop.byte(from.g + (to.g - from.g) * along))
+        p.table.push(backdrop.byte(from.b + (to.b - from.b) * along))
+    }
+}
+
+@overflow(wrap)
+fn Palette.apply(mut p: Palette, mut pixels: [u8], width: u64) needs { backdrop.Page } {
+    if p.stale {
+        p.stale = false
+        p.mix()
+    }
+    let step = if p.dither && p.steps > 0.0 { 255.0 / p.steps } else { 0.0 }
+    for pixel in 0..pixels.len() / 4 {
+        let i = pixel * 4
+        // Rec. 709 weights in 256ths.
+        let luma = (pixels[i].to_u64() * 54 + pixels[i + 1].to_u64() * 183 + pixels[i + 2].to_u64() * 19) >> 8
+        if p.invert { luma = 255 - luma }
+        let level = luma * pixels[i + 3].to_u64() / 255
+        if step > 0.0 {
+            let threshold = 0.5 - (BAYER[(pixel / width & 3) << 2 | (pixel % width & 3)] + 0.5) / 16.0
+            level = backdrop.clamp(backdrop.round(level.to_f64() + threshold * step), 0.0, 255.0).to_u64()
+        }
+        pixels[i] = p.table[level * 3]
+        pixels[i + 1] = p.table[level * 3 + 1]
+        pixels[i + 2] = p.table[level * 3 + 2]
+        pixels[i + 3] = 255
+    }
+}
+
+// Below 1, so the panel can never freeze on one frame.
+const MAX_GHOST: f64 = 0.98
+const SIXTY_HZ_FRAME_MS: f64 = 1000.0 / 60.0
+// Snapping within one level ends a fade instead of approaching its target forever.
+const SETTLED_LEVELS: f64 = 1.0
+
+/// Holds `panel` in floats, as 8-bit steps would stall a fade short of the frame.
+struct Ghost { panel: Vec<f32> = [], rise: f64 = 0.0, fall: f64 = 0.0 }
+
+priv fn retention(percent: Option<f64>) -> f64 { backdrop.clamp((percent ?? 0.0) / 100.0, 0.0, MAX_GHOST) }
+
+fn Ghost.on(g: Ghost) -> bool { g.rise > 0.0 || g.fall > 0.0 }
+
+fn Ghost.configure(mut g: Ghost, data: backdrop.Pairs) {
+    g.rise = retention(data.whole(if data.has("data-ghost-rise") { "data-ghost-rise" } else { "data-ghost" }))
+    g.fall = retention(data.whole(if data.has("data-ghost-fall") { "data-ghost-fall" } else { "data-ghost" }))
+}
+
+priv fn response(retained: f64, elapsed: f64) -> f64 {
+    let tau = SIXTY_HZ_FRAME_MS / -std.f64.ln(retained)
+    // No retention gives a zero tau, and 0 / 0 at no elapsed time is NaN.
+    if tau > 0.0 { 1.0 - std.f64.exp(-elapsed / tau) } else { 1.0 }
+}
+
+@overflow(wrap)
+fn Ghost.apply(mut g: Ghost, mut pixels: [u8], elapsed: f64) -> Rate {
+    if g.panel.len() != pixels.len() {
+        g.panel.clear()
+        for value in pixels { g.panel.push(value.to_f32()) }
+        return .Still
+    }
+    let rise = response(g.rise, elapsed)
+    let fall = response(g.fall, elapsed)
+    let rate: Rate = .Still
+    for pixel in 0..pixels.len() / 4 {
+        let at = pixel * 4
+        // Per pixel, not per channel, or a colour change splits into a fast and a slow channel.
+        let target = pixels[at].to_f64() + pixels[at + 1].to_f64() + pixels[at + 2].to_f64()
+        let shown = g.panel[at].to_f64() + g.panel[at + 1].to_f64() + g.panel[at + 2].to_f64()
+        let share = if target > shown { rise } else { fall }
+        for i in at..at + 4 {
+            let from = g.panel[i].to_f64()
+            let to = pixels[i].to_f64()
+            let level = from + (to - from) * share
+            if (to - level).abs() < SETTLED_LEVELS {
+                g.panel[i] = pixels[i].to_f32()
+            } else {
+                g.panel[i] = level.to_f32()
+                pixels[i] = backdrop.byte(level)
+                rate = .Active
+            }
+        }
+    }
+    rate
+}
+
+const DISSOLVE_MS: f64 = 800.0
+const DISSOLVE_BLOBS: f64 = 8.0
+
+struct Dissolve { on: bool = false, from: Vec<u8> = [], threshold: Vec<f32> = [], start: Option<f64> = .None }
+
+fn Dissolve.begin(mut d: Dissolve, shown: [u8], width: u64, noise: backdrop.Noise) {
+    if d.from.len() != shown.len() { d.threshold = blobs(width, shown.len() / 4, noise) }
+    d.from.clear()
+    for value in shown { d.from.push(value) }
+    d.start = .None
+    d.on = true
+}
+
+priv fn blobs(width: u64, area: u64, noise: backdrop.Noise) -> Vec<f32> {
+    let frequency = DISSOLVE_BLOBS / width.to_f64()
+    let out: Vec<f32> = Vec.with_capacity(area)
+    let low = std.f64.INFINITY
+    let high = std.f64.NEG_INFINITY
+    for i in 0..area {
+        let x = (i % width).to_f64() * frequency + backdrop.NOISE_OFFSET_X
+        let value = noise.at(x, (i / width).to_f64() * frequency + backdrop.NOISE_OFFSET_Y).to_f32()
+        out.push(value)
+        low = std.f64.min(low, value.to_f64())
+        high = std.f64.max(high, value.to_f64())
+    }
+    let span = std.f64.max(high - low, std.f64.EPSILON)
+    for i in 0..area { out[i] = ((out[i].to_f64() - low) / span).to_f32() }
+    out
+}
+
+@overflow(wrap)
+fn Dissolve.apply(mut d: Dissolve, mut pixels: [u8], now: f64) -> Rate {
+    let start = d.start ?? now
+    d.start = .Some(start)
+    let progress = (now - start) / DISSOLVE_MS
+    if progress >= 1.0 || pixels.len() != d.from.len() {
+        d.on = false
+        return .Still
+    }
+    for cell in 0..d.threshold.len() {
+        if d.threshold[cell].to_f64() < progress { continue }
+        for i in cell * 4..cell * 4 + 4 { pixels[i] = d.from[i] }
+    }
+    .Active
+}

@@ -1,0 +1,289 @@
+namespace backdrop.toys
+
+const WAX_CELL_PX: f64 = 8.0
+// Every blob's slow tail adds to every cell, so more of them merge into one mass.
+const BLOBS: u64 = 7
+const COOL_MS: f64 = 12000.0
+const COOLING_DRAG: f64 = 0.96
+const STOPPED_SPEED: f64 = 0.002
+const FAST_SQUARED: f64 = 0.16 * 0.16
+const TAIL: f64 = 0.02
+const FAR_STRIDE: u64 = 4
+
+@derive(Copy)
+struct Blob { x: f64, y: f64, vx: f64, vy: f64, r: f64, heat: f64 }
+
+@derive(Copy)
+struct Grab { blob: u64, dx: f64, dy: f64 }
+
+@derive(Copy)
+struct Box { left: u64, top: u64, right: u64, bottom: u64 }
+
+pub struct Wax {
+    size: Size
+    scale: f64
+    blobs: Vec<Blob> = []
+    near: Vec<f64>
+    far: Vec<f64> = []
+    pointer: Point = Point {}
+    hovering: bool = false
+    held: bool = false
+    press_at: Point = Point {}
+    visible: Cells
+    box: Box
+    refit: bool = true
+    grab: Option<Grab> = .None
+    last_input: f64
+    settled: bool = false
+    pace: Pace
+    now: f64 = 0.0
+}
+
+priv fn Box.around(v: Cells, size: Size) -> Box {
+    Box {
+        left: backdrop.high(0, backdrop.cell(v.left)).to_u64(),
+        top: backdrop.high(0, backdrop.cell(v.top)).to_u64(),
+        right: backdrop.low(size.columns(), backdrop.ceil(v.right)).to_u64(),
+        bottom: backdrop.low(size.rows(), backdrop.ceil(v.bottom)).to_u64(),
+    }
+}
+
+pub fn Wax.new(size: Size, visible: Cells, clock: f64) -> Wax needs { backdrop.Page } {
+    let scale = size.cell(WAX_CELL_PX)
+    let blobs: Vec<Blob> = []
+    for k in 0..BLOBS {
+        let share = k.to_f64() / (BLOBS - 1).to_f64()
+        let x = visible.left + (visible.right - visible.left) * (0.1 + 0.8 * backdrop.Page.random())
+        blobs.push(Blob {
+            x,
+            y: visible.top + (visible.bottom - visible.top) * (0.125 + 0.75 * share),
+            vx: 0.0,
+            vy: 0.0,
+            r: (3.0 + backdrop.Page.random() * 2.2) * scale,
+            heat: if share > 0.5 { 0.8 } else { 0.2 },
+        })
+    }
+    Wax {
+        size,
+        scale,
+        blobs,
+        near: Vec.filled(size.area(), 0.0),
+        visible,
+        box: Box.around(visible, size),
+        last_input: clock,
+        pace: Pace { step: STEP_MS, most: 100.0 },
+    }
+}
+
+priv fn Wax.shove(mut w: Wax, x: f64, y: f64) {
+    let force = 0.9 * w.scale
+    let reach = 18.0 * w.scale
+    for blob in mut w.blobs {
+        let dx = blob.x - x
+        let dy = blob.y - y
+        let distance = apart(dx, dy)
+        if distance < reach {
+            let push = force * (1.0 - distance / reach) / distance
+            blob.vx += dx * push
+            blob.vy += dy * push
+        }
+    }
+}
+
+// Never zero, so it can divide.
+priv fn apart(dx: f64, dy: f64) -> f64 {
+    let distance = backdrop.hypot(dx, dy)
+    if distance == 0.0 { 1.0 } else { distance }
+}
+
+priv fn Wax.grab_nearest(w: Wax, x: f64, y: f64) -> Option<Grab> {
+    let nearest: Option<Grab> = .None
+    let gap = 3.0 * w.scale
+    for k in 0..w.blobs.len() {
+        let blob = w.blobs[k]
+        let away = backdrop.hypot(blob.x - x, blob.y - y) - blob.r
+        if away < gap {
+            gap = away
+            nearest = .Some(Grab { blob: k, dx: blob.x - x, dy: blob.y - y })
+        }
+    }
+    nearest
+}
+
+priv fn Wax.float(w: Wax, mut blob: Blob) needs { backdrop.Page } {
+    let height = w.visible.bottom - w.visible.top
+    if w.hovering {
+        let dx = blob.x - w.pointer.x
+        let dy = blob.y - w.pointer.y
+        let distance = apart(dx, dy)
+        if distance < blob.r + 4.0 * w.scale {
+            blob.vx += dx / distance * 0.02 * w.scale
+            blob.vy += dy / distance * 0.02 * w.scale
+        }
+    }
+    if blob.y > w.visible.top + height * 0.8 {
+        blob.heat = std.f64.min(1.0, blob.heat + 0.004)
+    } else if blob.y < w.visible.top + height * 0.2 {
+        blob.heat = std.f64.max(0.0, blob.heat - 0.004)
+    }
+    blob.vy -= (blob.heat - 0.5) * 0.003 * w.scale
+    blob.vx += (backdrop.Page.random() - 0.5) * 0.004 * w.scale
+    blob.vx *= 0.985
+    blob.vy *= 0.985
+    if blob.vx * blob.vx + blob.vy * blob.vy > FAST_SQUARED * w.scale * w.scale {
+        blob.vx *= 0.95
+        blob.vy *= 0.95
+    }
+}
+
+priv fn bounce(mut at: f64, mut speed: f64, low: f64, high: f64) {
+    at += speed
+    if at < low {
+        at = low
+        speed = speed.abs() * 0.4
+    }
+    if at > high {
+        at = high
+        speed = -speed.abs() * 0.4
+    }
+}
+
+priv fn Wax.step(mut w: Wax) needs { backdrop.Page } {
+    let awake = w.grab.is_some() || w.now - w.last_input < COOL_MS
+    if w.grab is .Some(grab) {
+        let target = if w.hovering { w.pointer } else { w.press_at }
+        let blob = w.blobs[grab.blob]
+        blob.vx = (blob.vx + (target.x + grab.dx - blob.x) * 0.14) * 0.72
+        blob.vy = (blob.vy + (target.y + grab.dy - blob.y) * 0.14) * 0.72
+        blob.heat = 0.5
+        w.blobs[grab.blob] = blob
+    }
+    let fastest: f64 = 0.0
+    for k in 0..w.blobs.len() {
+        let blob = w.blobs[k]
+        if !(w.grab is .Some(grab) && grab.blob == k) {
+            if awake {
+                w.float(mut blob)
+            } else {
+                blob.vx *= COOLING_DRAG
+                blob.vy *= COOLING_DRAG
+            }
+        }
+        let margin = blob.r * 0.6
+        bounce(mut blob.x, mut blob.vx, w.visible.left + margin, w.visible.right - margin)
+        bounce(mut blob.y, mut blob.vy, w.visible.top + margin, w.visible.bottom - margin)
+        fastest = std.f64.max(fastest, std.f64.max(blob.vx.abs(), blob.vy.abs()))
+        w.blobs[k] = blob
+    }
+    w.settled = !awake && fastest < STOPPED_SPEED
+    if w.settled {
+        for blob in mut w.blobs {
+            blob.vx = 0.0
+            blob.vy = 0.0
+        }
+    }
+}
+
+// A blob's influence above TAIL is summed exactly nearby; the smooth rest is sampled coarsely and interpolated.
+@overflow(wrap)
+priv fn Wax.paint(mut w: Wax, mut pixels: [u8]) {
+    let b = w.box
+    if b.left >= b.right || b.top >= b.bottom { return }
+    let columns = w.size.width
+    let far_width = (b.right - b.left + FAR_STRIDE - 1) / FAR_STRIDE + 2
+    let far_height = (b.bottom - b.top + FAR_STRIDE - 1) / FAR_STRIDE + 2
+    for y in b.top..b.bottom {
+        for i in y * columns + b.left..y * columns + b.right { w.near[i] = 0.0 }
+    }
+    w.far.clear()
+    for _ in 0..far_width * far_height { w.far.push(0.0) }
+    for blob in w.blobs {
+        let strength = blob.r * blob.r
+        let radius = blob.r * (1.0 / TAIL).sqrt()
+        let x0 = backdrop.high(b.left.to_i64(), backdrop.cell(blob.x - radius))
+        let x1 = backdrop.low(b.right.to_i64(), backdrop.ceil(blob.x + radius))
+        let y0 = backdrop.high(b.top.to_i64(), backdrop.cell(blob.y - radius))
+        let y1 = backdrop.low(b.bottom.to_i64(), backdrop.ceil(blob.y + radius))
+        for y in y0..y1 {
+            let dy = y.to_f64() + 0.5 - blob.y
+            let row = y.to_u64() * columns
+            for x in x0..x1 {
+                let dx = x.to_f64() + 0.5 - blob.x
+                let reach = strength / (dx * dx + dy * dy + 0.5)
+                if reach > TAIL { w.near[row + x.to_u64()] += reach - TAIL }
+            }
+        }
+        for j in 0..far_height {
+            let dy = (b.top + j * FAR_STRIDE).to_f64() + 0.5 - blob.y
+            for i in 0..far_width {
+                let dx = (b.left + i * FAR_STRIDE).to_f64() + 0.5 - blob.x
+                w.far[j * far_width + i] += std.f64.min(TAIL, strength / (dx * dx + dy * dy + 0.5))
+            }
+        }
+    }
+    for y in b.top..b.bottom {
+        let j = (y - b.top) / FAR_STRIDE
+        let fy = ((y - b.top) % FAR_STRIDE).to_f64() / FAR_STRIDE.to_f64()
+        for x in b.left..b.right {
+            let at = j * far_width + (x - b.left) / FAR_STRIDE
+            let fx = ((x - b.left) % FAR_STRIDE).to_f64() / FAR_STRIDE.to_f64()
+            let above = w.far[at] * (1.0 - fx) + w.far[at + 1] * fx
+            let below = w.far[at + far_width] * (1.0 - fx) + w.far[at + far_width + 1] * fx
+            let sum = w.near[y * columns + x] + above * (1.0 - fy) + below * fy
+            let level: f32 = if sum >= 1.0 { 1.0 } else if sum > 0.72 { 0.55 } else if sum > 0.5 { 0.22 } else { 0.0 }
+            paint_white(mut pixels, (y * columns + x) * 4, backdrop.byte(level.to_f64() * 255.0))
+        }
+    }
+}
+
+pub fn Wax.frame(mut w: Wax, now: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {
+    w.now = now
+    if w.refit {
+        w.refit = false
+        std.slice.fill(mut pixels, 0)
+    }
+    for _ in 0..w.pace.due(now) { w.step() }
+    w.paint(mut pixels)
+    if !w.settled { return WAKE | PUT }
+    w.pace.restart()
+    PUT
+}
+
+pub fn Wax.hear(mut w: Wax, e: Event) -> u32 {
+    let here = Point { x: e.x, y: e.y }
+    match e.kind {
+        .Move => {
+            if e.touch && !w.held { return 0 }
+            w.pointer = here
+            w.hovering = true
+        }
+        .Down => {
+            w.press_at = here
+            w.pointer = here
+            w.hovering = true
+            w.held = true
+            w.grab = w.grab_nearest(e.x, e.y)
+            if w.grab.is_none() { w.shove(e.x, e.y) }
+        }
+        .Lift => {
+            w.held = false
+            w.grab = .None
+            if e.touch { w.hovering = false }
+        }
+        .Leave => {
+            w.hovering = false
+            return 0
+        }
+    }
+    w.last_input = e.clock
+    w.settled = false
+    WAKE
+}
+
+pub fn Wax.fit(mut w: Wax, visible: Cells) -> u32 {
+    w.visible = visible
+    w.box = Box.around(visible, w.size)
+    w.refit = true
+    w.settled = false
+    WAKE
+}

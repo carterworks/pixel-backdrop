@@ -1,0 +1,109 @@
+namespace backdrop.toys
+
+const MAX_RIPPLES: u64 = 24
+const RIPPLE_SIZE: f64 = 25.0
+const RIPPLE_MS: f64 = 900.0
+
+@derive(Copy)
+struct Ripple { x: f64, y: f64, born: Option<f64> }
+
+pub struct Shimmer {
+    size: Size
+    ripples: Vec<Ripple> = []
+    x: i64 = 0
+    y: i64 = 0
+    from_x: i64 = 0
+    from_y: i64 = 0
+    hovering: bool = false
+    moved: bool = false
+    lit: bool = true
+}
+
+pub fn Shimmer.new(size: Size) -> Shimmer { Shimmer { size } }
+
+priv fn Shimmer.stamp(s: Shimmer, x: i64, y: i64, mut pixels: [u8]) {
+    let thickness = backdrop.high(1, backdrop.nearest(s.size.scale()))
+    for row in y..backdrop.low(y + thickness, s.size.rows()) {
+        for column in x..backdrop.low(x + thickness, s.size.columns()) {
+            plot(mut pixels, (row * s.size.columns() + column).to_u64(), 255.0)
+        }
+    }
+}
+
+priv fn Shimmer.ring(s: Shimmer, ripple: Ripple, progress: f64, mut pixels: [u8]) {
+    let radius = progress * RIPPLE_SIZE * s.size.scale()
+    let strength = 1.0 - progress
+    let reach = backdrop.ceil(radius + 1.0)
+    let cx = backdrop.cell(ripple.x)
+    let cy = backdrop.cell(ripple.y)
+    for y in backdrop.high(0, cy - reach)..backdrop.low(s.size.rows(), cy + reach + 1) {
+        for x in backdrop.high(0, cx - reach)..backdrop.low(s.size.columns(), cx + reach + 1) {
+            let distance = backdrop.hypot(x.to_f64() + 0.5 - ripple.x, y.to_f64() + 0.5 - ripple.y)
+            let cover = 1.0 - (distance - radius).abs()
+            if cover > 0.0 { plot(mut pixels, (y * s.size.columns() + x).to_u64(), cover * strength * 255.0) }
+        }
+    }
+}
+
+pub fn Shimmer.frame(mut s: Shimmer, now: f64, mut pixels: [u8]) -> u32 {
+    std.slice.fill(mut pixels, 0)
+    let drew = false
+    if s.moved && s.hovering {
+        let line = Line.between(s.from_x, s.from_y, s.x, s.y)
+        while line.next() is .Some(at) { s.stamp(at.0, at.1, mut pixels) }
+        s.moved = false
+        drew = true
+    }
+    let i = s.ripples.len()
+    while i > 0 {
+        i -= 1
+        let ripple = s.ripples[i]
+        let born = ripple.born ?? now
+        s.ripples[i].born = .Some(born)
+        let progress = (now - born) / RIPPLE_MS
+        if progress >= 1.0 {
+            let _ = s.ripples.try_remove(i)
+            continue
+        }
+        s.ring(ripple, progress, mut pixels)
+        drew = true
+    }
+    let put = if drew || s.lit { PUT } else { 0 }
+    s.lit = drew
+    put | (if drew { WAKE } else { 0 })
+}
+
+pub fn Shimmer.hear(mut s: Shimmer, e: Event) -> u32 {
+    match e.kind {
+        .Move => {
+            let x = backdrop.high(0, backdrop.low(backdrop.cell(e.x), s.size.columns() - 1))
+            let y = backdrop.high(0, backdrop.low(backdrop.cell(e.y), s.size.rows() - 1))
+            if !s.hovering {
+                s.from_x = x
+                s.from_y = y
+            } else if x != s.x || y != s.y {
+                s.from_x = s.x
+                s.from_y = s.y
+            }
+            s.x = x
+            s.y = y
+            s.hovering = true
+            s.moved = true
+            WAKE
+        }
+        .Down => {
+            if e.touch { s.hovering = false }
+            s.ripples.push(Ripple { x: e.x, y: e.y, born: .None })
+            if s.ripples.len() > MAX_RIPPLES { let _ = s.ripples.try_remove(0) }
+            WAKE
+        }
+        .Lift => {
+            if e.touch { s.hovering = false }
+            0
+        }
+        .Leave => {
+            s.hovering = false
+            0
+        }
+    }
+}

@@ -1,0 +1,59 @@
+/// Numbers as a canvas and JavaScript round them, so a frame is the same to the bit.
+namespace backdrop
+
+pub const TAU: f64 = 6.283185307179586
+pub const PI: f64 = 3.141592653589793
+
+pub extern service Page {
+    fn random() -> f64 = "page_random"
+    /// 0xRRGGBB for any CSS colour.
+    fn colour(css: [u8]) -> u32 = "page_colour"
+    fn say(text: [u8]) = "page_say"
+}
+
+pub fn clamp(value: f64, low: f64, high: f64) -> f64 { std.f64.min(high, std.f64.max(low, value)) }
+
+/// `Math.round`: a tie goes up, not away from zero.
+@inline
+pub fn round(x: f64) -> f64 {
+    let whole = std.f64.floor(x)
+    if x - whole >= 0.5 { whole + 1.0 } else { whole }
+}
+
+pub fn cell(x: f64) -> i64 { std.f64.floor(x).to_i64() }
+pub fn nearest(x: f64) -> i64 { round(x).to_i64() }
+pub fn ceil(x: f64) -> i64 { std.f64.ceil(x).to_i64() }
+
+pub fn sign(x: f64) -> f64 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }
+
+/// How a `Uint8ClampedArray` stores a number.
+@inline
+pub fn byte(x: f64) -> u8 { std.f64.round_ties_even(x).to_u8() }
+
+pub fn low(a: i64, b: i64) -> i64 { if a < b { a } else { b } }
+pub fn high(a: i64, b: i64) -> i64 { if a > b { a } else { b } }
+
+pub fn text(x: f64) -> str {
+    if x == std.f64.trunc(x) && x.abs() < 1e15 { "${x.to_i64()}" } else { "$x" }
+}
+
+/// `Math.hypot` as V8 sums it, a bit apart from the plain root in one of three.
+pub fn hypot(x: f64, y: f64) -> f64 {
+    let most = std.f64.max(x.abs(), y.abs())
+    if most == 0.0 { return 0.0 }
+    let first = x.abs() / most * (x.abs() / most)
+    let second = y.abs() / most * (y.abs() / most)
+    std.f64.sqrt(first + second) * most
+}
+
+@derive(Copy)
+pub struct Dice { state: u32 }
+
+@overflow(wrap)
+pub fn Dice.roll(mut dice: Dice) -> f64 {
+    dice.state += 0x6d2b79f5
+    let t = dice.state
+    t = (t ^ (t >> 15)) * (t | 1)
+    t = t ^ (t + (t ^ (t >> 7)) * (t | 61))
+    (t ^ (t >> 14)).to_f64() / 4294967296.0
+}

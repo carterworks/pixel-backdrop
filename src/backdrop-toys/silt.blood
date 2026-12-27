@@ -1,0 +1,333 @@
+namespace backdrop.toys
+
+const ALPHAS: [u8; 4] = [0, 140, 199, 255]
+const POUR_GRAINS: f64 = 3.0
+const POUR_SPREAD: f64 = 3.0
+const DOUBLE_TAP_MS: f64 = 380.0
+const DOUBLE_TAP_CELLS: f64 = 10.0
+const TRICKLE_JITTER: f64 = 1.5
+const DUNE_WIDTH_SHARE: f64 = 0.4
+// Any steeper and the resting dune's grains slip, so the still scene would animate.
+const DUNE_HEIGHT_SHARE: f64 = 0.14
+const TRICKLE_AFTER_MS: f64 = 3000.0
+const TRICKLE_UNTIL_MS: f64 = 10000.0
+const TRICKLE_EVERY_STEPS: i64 = 2
+const IDLE_FRAME_MS: f64 = 125.0
+const DRIP_EVERY_MS: f64 = 1000.0
+const DRIP_STEPS: u64 = 6
+const DRIP_GRAINS: f64 = 30.0
+const MAX_SETTLE_SWEEPS: i64 = 200
+const TIPPED_DRAIN: f64 = 12.0
+
+pub struct Silt {
+    size: Size
+    scale: f64
+    grains: Vec<u8>
+    count: u64 = 0
+    gravity: i64 = 1
+    tipped: bool = false
+    drip_left: u64 = 0
+    next_drip: f64 = std.f64.INFINITY
+    sweeps: i64 = 0
+    last_tap: Option<Tap> = .None
+    press_at: Point = Point {}
+    pointer: Option<Point> = .None
+    held: bool = false
+    pour_at: Option<Point> = .None
+    pouring: bool = false
+    last_input: f64 = std.f64.NEG_INFINITY
+    pristine: bool = true
+    seeded: bool = false
+    visible: Cells
+    zone: Bounds
+    refit: bool = true
+    // A superset of the rows holding grains, so sweeps skip the empty rest.
+    min_row: i64
+    max_row: i64 = -1
+    shown_min: i64
+    shown_max: i64 = -1
+    settled: bool = false
+    pace: Pace
+    now: f64 = 0.0
+    delay: f64 = 0.0
+}
+
+pub fn Silt.new(size: Size, visible: Cells) -> Silt {
+    Silt {
+        size,
+        scale: size.scale(),
+        grains: Vec.filled(size.area(), 0),
+        visible,
+        zone: Bounds.whole(size),
+        min_row: size.rows(),
+        shown_min: size.rows(),
+        pace: Pace { step: STEP_MS, most: 100.0 },
+    }
+}
+
+@inline @overflow(wrap)
+priv fn Silt.at(s: Silt, x: i64, y: i64) -> u64 { (y * s.size.columns() + x).to_u64() }
+@inline
+priv fn Silt.empty(s: Silt, x: i64, y: i64) -> bool { s.grains[s.at(x, y)] == 0 }
+
+priv fn Silt.put(mut s: Silt, x: i64, y: i64) needs { backdrop.Page } {
+    if !s.zone.has(x, y) || !s.empty(x, y) { return }
+    let i = s.at(x, y)
+    s.grains[i] = 1 + (backdrop.Page.random() * 3.0).to_u8()
+    s.count += 1
+    s.settled = false
+    s.min_row = backdrop.low(s.min_row, y)
+    s.max_row = backdrop.high(s.max_row, y)
+}
+
+priv fn Silt.slide(mut s: Silt, x: i64, y: i64, to_x: i64, to_y: i64) {
+    let from = s.at(x, y)
+    let to = s.at(to_x, to_y)
+    s.grains[to] = s.grains[from]
+    s.grains[from] = 0
+}
+
+priv fn Silt.slip(mut s: Silt, x: i64, y: i64, side: i64) -> bool {
+    let nx = x + side
+    if nx < s.zone.left || nx > s.zone.right || !s.empty(nx, y + s.gravity) || !s.empty(nx, y) { return false }
+    s.slide(x, y, nx, y + s.gravity)
+    true
+}
+
+priv fn Silt.creep(mut s: Silt, x: i64, y: i64, side: i64) -> bool {
+    let nx = x + side
+    let far = nx + side
+    let next = y + s.gravity
+    if far < s.zone.left || far > s.zone.right || s.empty(nx, next) || !s.empty(nx, y) || !s.empty(far, y) || !s.empty(far, next) {
+        return false
+    }
+    s.slide(x, y, nx, y)
+    true
+}
+
+priv fn Silt.fall(mut s: Silt, x: i64, y: i64) -> bool needs { backdrop.Page } {
+    if s.empty(x, y + s.gravity) {
+        s.slide(x, y, x, y + s.gravity)
+        return true
+    }
+    let side: i64 = if backdrop.Page.random() < 0.5 { -1 } else { 1 }
+    s.slip(x, y, side) || s.slip(x, y, -side) || s.creep(x, y, side) || s.creep(x, y, -side)
+}
+
+priv fn Silt.floor(s: Silt) -> i64 { if s.gravity > 0 { s.zone.bottom } else { s.zone.top } }
+
+@overflow(wrap)
+priv fn Silt.sieve(mut s: Silt, share: f64) needs { backdrop.Page } {
+    let allowed = backdrop.nearest(share)
+    let width = s.zone.right - s.zone.left + 1
+    let start = backdrop.cell(backdrop.Page.random() * width.to_f64())
+    for k in 0..width {
+        if allowed <= 0 { return }
+        let i = s.at(s.zone.left + (start + k) % width, s.floor())
+        if s.grains[i] == 0 { continue }
+        s.grains[i] = 0
+        s.count -= 1
+        allowed -= 1
+        s.settled = false
+    }
+}
+
+priv fn Silt.drop_outside(mut s: Silt) {
+    for y in 0..s.size.rows() {
+        for x in 0..s.size.columns() {
+            if s.empty(x, y) || s.zone.has(x, y) { continue }
+            let i = s.at(x, y)
+            s.grains[i] = 0
+            s.count -= 1
+        }
+    }
+}
+
+priv fn Silt.seed_dune(mut s: Silt) needs { backdrop.Page } {
+    std.slice.fill(mut s.grains, 0)
+    s.count = 0
+    s.min_row = s.size.rows()
+    s.max_row = -1
+    let z = s.zone
+    let width = backdrop.round((z.right - z.left + 1).to_f64() * DUNE_WIDTH_SHARE)
+    let height = width * DUNE_HEIGHT_SHARE
+    let start = backdrop.nearest(((z.left + z.right).to_f64() - width) / 2.0)
+    for k in 0..width.to_i64() {
+        let rise = backdrop.nearest(height * (1.0 - std.f64.cos(backdrop.TAU * (k.to_f64() + 0.5) / width)) / 2.0)
+        for h in 0..rise { s.put(start + k, z.bottom - h) }
+    }
+}
+
+priv fn Silt.tap(mut s: Silt, e: Event) {
+    let again = if s.last_tap is .Some(last) {
+        e.clock - last.at < DOUBLE_TAP_MS && backdrop.hypot(e.x - last.x, e.y - last.y) < DOUBLE_TAP_CELLS * s.scale
+    } else { false }
+    if !again {
+        s.last_tap = .Some(Tap { x: e.x, y: e.y, at: e.clock })
+        return
+    }
+    s.gravity = -s.gravity
+    s.settled = false
+    s.min_row = s.zone.top
+    s.max_row = s.zone.bottom
+    s.tipped = s.gravity < 0
+    s.last_tap = .None
+}
+
+priv fn Silt.rezone(mut s: Silt) -> bool {
+    let old = s.zone
+    s.zone = Bounds {
+        left: backdrop.high(0, backdrop.ceil(s.visible.left)),
+        top: backdrop.high(0, backdrop.ceil(s.visible.top)),
+        right: backdrop.low(s.size.columns() - 1, backdrop.cell(s.visible.right) - 1),
+        bottom: backdrop.low(s.size.rows() - 1, backdrop.cell(s.visible.bottom) - 1),
+    }
+    let z = s.zone
+    let moved = old.left != z.left || old.right != z.right || old.top != z.top || old.bottom != z.bottom
+    if moved { s.settled = false }
+    moved
+}
+
+priv fn Silt.sweep(mut s: Silt, phase: i64) needs { backdrop.Page } {
+    let z = s.zone
+    let floor = s.floor()
+    let end = if s.gravity > 0 { backdrop.low(z.bottom, backdrop.high(z.top, s.min_row)) } else { backdrop.high(z.top, backdrop.low(z.bottom, s.max_row)) }
+    let farthest = floor
+    let shifted = false
+    let y = floor - s.gravity
+    while y != end - s.gravity {
+        let forward = (y + phase) & 1 == 1
+        for k in 0..z.right - z.left + 1 {
+            let x = if forward { z.left + k } else { z.right - k }
+            if s.empty(x, y) { continue }
+            farthest = y
+            if s.fall(x, y) { shifted = true }
+        }
+        y -= s.gravity
+    }
+    s.settled = !shifted
+    s.min_row = backdrop.low(farthest, floor)
+    s.max_row = backdrop.high(farthest, floor)
+}
+
+priv fn Silt.pour(mut s: Silt) needs { backdrop.Page } {
+    let here = s.pointer ?? s.press_at
+    let from = s.pour_at ?? s.press_at
+    let line = Line.between(backdrop.cell(from.x), backdrop.cell(from.y), backdrop.cell(here.x), backdrop.cell(here.y))
+    while line.next() is .Some(at) { s.put(at.0, at.1) }
+    s.pour_at = .Some(here)
+    let spread = POUR_SPREAD * s.scale
+    for _ in 0..backdrop.nearest(POUR_GRAINS * s.scale) {
+        let x = here.x + (backdrop.Page.random() - 0.5) * spread
+        let y = here.y + (backdrop.Page.random() - 0.5) * spread
+        s.put(backdrop.cell(x), backdrop.cell(y))
+    }
+}
+
+priv fn Silt.trickle(mut s: Silt) needs { backdrop.Page } {
+    let z = s.zone
+    let wander = std.f64.sin(s.now / 5200.0) * (z.right - z.left).to_f64() * 0.34
+    let x = (z.left + z.right).to_f64() / 2.0 + wander + (backdrop.Page.random() - 0.5) * TRICKLE_JITTER * s.scale
+    s.put(backdrop.cell(x), if s.gravity > 0 { z.top } else { z.bottom })
+}
+
+priv fn Silt.drain(mut s: Silt) needs { backdrop.Page } {
+    if s.tipped {
+        s.sieve(TIPPED_DRAIN * s.scale * s.scale)
+        if s.count == 0 {
+            s.gravity = 1
+            s.tipped = false
+        }
+    } else if s.pouring {
+        s.drip_left = 0
+    } else if s.drip_left > 0 || (s.settled && s.count > 0 && s.now >= s.next_drip) {
+        if s.drip_left == 0 { s.drip_left = DRIP_STEPS }
+        s.sieve(DRIP_GRAINS * s.scale * s.scale / DRIP_STEPS.to_f64())
+        s.drip_left -= 1
+        if s.drip_left > 0 { return }
+        for n in 0..MAX_SETTLE_SWEEPS {
+            if s.settled { break }
+            s.sweep(s.sweeps + n)
+        }
+        s.next_drip = s.now + DRIP_EVERY_MS
+    }
+}
+
+priv fn Silt.step(mut s: Silt) needs { backdrop.Page } {
+    let moved = s.refit && s.rezone()
+    s.refit = false
+    if s.pristine {
+        if moved || !s.seeded { s.seed_dune() }
+        s.seeded = true
+        return
+    }
+    if moved { s.drop_outside() }
+    s.pouring = s.held
+    if s.pouring { s.pour() } else { s.pour_at = .None }
+    let quiet = s.now - s.last_input
+    s.sweeps += 1
+    if !s.tipped && quiet > TRICKLE_AFTER_MS && quiet < TRICKLE_UNTIL_MS && s.sweeps % TRICKLE_EVERY_STEPS == 0 { s.trickle() }
+    for n in 0..backdrop.high(1, backdrop.nearest(s.scale)) {
+        if s.settled { break }
+        s.sweep(s.sweeps + n)
+    }
+    s.drain()
+}
+
+@overflow(wrap)
+priv fn Silt.paint(mut s: Silt, mut pixels: [u8]) {
+    let first = backdrop.high(0, backdrop.low(s.min_row, s.shown_min))
+    let last = backdrop.low(s.size.rows() - 1, backdrop.high(s.max_row, s.shown_max))
+    for i in s.at(0, first)..s.at(0, last + 1) { paint_white(mut pixels, i * 4, ALPHAS[s.grains[i].to_u64()]) }
+    s.shown_min = s.min_row
+    s.shown_max = s.max_row
+}
+
+pub fn Silt.frame(mut s: Silt, now: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {
+    s.now = now
+    for _ in 0..s.pace.due(now) { s.step() }
+    s.paint(mut pixels)
+    if !s.pristine && (!s.settled || s.pouring || s.tipped || s.drip_left > 0) { return WAKE | PUT }
+    s.pace.restart()
+    if s.pristine { return PUT }
+    if now - s.last_input < TRICKLE_UNTIL_MS {
+        s.delay = IDLE_FRAME_MS
+        return PUT | SLEEP
+    }
+    if s.count == 0 { return PUT }
+    s.delay = std.f64.max(0.0, s.next_drip - now)
+    PUT | SLEEP
+}
+
+pub fn Silt.hear(mut s: Silt, e: Event) -> u32 {
+    match e.kind {
+        .Lift => {
+            s.held = false
+            s.next_drip = e.clock + DRIP_EVERY_MS
+            if e.touch { s.pointer = .None }
+            return WAKE
+        }
+        .Leave => {
+            s.pointer = .None
+            return WAKE
+        }
+        .Move => s.pointer = .Some(Point { x: e.x, y: e.y }),
+        .Down => {
+            s.press_at = Point { x: e.x, y: e.y }
+            s.held = true
+            s.pointer = .None
+            s.pour_at = .None
+        }
+    }
+    s.pristine = false
+    s.last_input = e.clock
+    s.next_drip = e.clock + DRIP_EVERY_MS
+    if e.kind is .Down { s.tap(e) }
+    WAKE
+}
+
+pub fn Silt.fit(mut s: Silt, visible: Cells) -> u32 {
+    s.visible = visible
+    s.refit = true
+    WAKE | FIT
+}

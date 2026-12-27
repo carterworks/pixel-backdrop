@@ -33,10 +33,11 @@
     "./custom-elements.json": "./custom-elements.json"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && cem analyze --quiet",
-    "lint": "oxlint --deny-warnings && knip && node guard.mjs",
+    "core": "node build-core.mjs",
+    "build": "pnpm core && rm -rf dist && tsc -p tsconfig.build.json && cem analyze --quiet",
+    "lint": "blood lint && oxlint --deny-warnings && knip && node guard.mjs",
     "test": "vitest run",
-    "verify": "tsc && pnpm lint && pnpm test && pnpm build",
+    "verify": "pnpm core && tsc && pnpm lint && pnpm test && pnpm build",
     "prepublishOnly": "pnpm verify"
   },
   "devDependencies": {

@@ -1,0 +1,226 @@
+namespace backdrop.toys
+
+const PIN_CELL_PX: f64 = 7.5
+const HOVER_DEPTH: f64 = 0.34
+const PEBBLE_DEPTH: f64 = 0.6
+const TAP_DEPTH: f64 = 0.6
+const HOLD_START: f64 = 0.45
+const HOLD_RAMP_MS: f64 = 900.0
+const GRAB: f64 = 0.3
+const HOLD_MS: f64 = 700.0
+const PEBBLE_DELAY_MS: f64 = 4000.0
+const PEBBLE_JITTER_MS: f64 = 4000.0
+// Slower would not cross a wide screen within the 30 s a toy has to settle.
+const PEBBLE_SPEED: f64 = 0.2
+const PEBBLE_SPEED_JITTER: f64 = 0.08
+const FINGERS: [(f64, f64); 4] = [(-6.0, -8.0), (-2.0, -10.0), (2.0, -10.0), (6.0, -8.0)]
+const PRINT_DEPTH: f64 = 0.35
+
+@derive(Copy)
+struct Pebble { x: f64, y: f64, vx: f64, vy: f64 }
+
+pub struct Pinbed {
+    size: Size
+    scale: f64
+    depth: Vec<f32>
+    pushed_at: Vec<f32>
+    spring: Vec<f32>
+    down: Vec<u32> = []
+    is_down: Vec<bool>
+    pebble: Option<Pebble> = .None
+    pebble_at: Option<f64> = .None
+    visible: Cells
+    printed_in: Option<Cells> = .None
+    pristine: bool = true
+    input_pending: bool = false
+    tap_pending: bool = false
+    held: bool = false
+    press_at: Option<f64> = .None
+    hovering: bool = false
+    pointer: Point = Point {}
+    seen: Option<Point> = .None
+    lit: bool = false
+    now: f64 = 0.0
+    pace: Pace
+    delay: f64 = 0.0
+}
+
+pub fn Pinbed.new(size: Size, visible: Cells) -> Pinbed needs { backdrop.Page } {
+    let spring: Vec<f32> = Vec.with_capacity(size.area())
+    for _ in 0..size.area() { spring.push((0.003 + backdrop.Page.random() * 0.011).to_f32()) }
+    Pinbed {
+        size,
+        scale: size.cell(PIN_CELL_PX),
+        depth: Vec.filled(size.area(), 0.0),
+        pushed_at: Vec.filled(size.area(), std.f32.NEG_INFINITY),
+        spring,
+        is_down: Vec.filled(size.area(), false),
+        visible,
+        pace: Pace { step: STEP_MS, most: 100.0 },
+    }
+}
+
+priv fn Pinbed.push(mut p: Pinbed, at: Point, radius: f64, strength: f64, ease: f64) {
+    let reach = backdrop.ceil(radius)
+    let cx = backdrop.nearest(at.x)
+    let cy = backdrop.nearest(at.y)
+    for y in backdrop.high(0, cy - reach)..backdrop.low(p.size.rows(), cy + reach + 1) {
+        for x in backdrop.high(0, cx - reach)..backdrop.low(p.size.columns(), cx + reach + 1) {
+            let r = backdrop.hypot(x.to_f64() + 0.5 - at.x, y.to_f64() + 0.5 - at.y) / radius
+            if r >= 1.0 { continue }
+            let i = (y * p.size.columns() + x).to_u64()
+            let target = strength * (1.0 - r * r).sqrt()
+            let depth = p.depth[i].to_f64()
+            if depth < target { p.depth[i] = (depth + (target - depth) * ease).to_f32() }
+            if !p.is_down[i] && p.depth[i] > 0.0 {
+                p.is_down[i] = true
+                p.down.push(i.to_u32())
+            }
+            p.pushed_at[i] = p.now.to_f32()
+        }
+    }
+}
+
+priv fn Pinbed.launch(mut p: Pinbed) needs { backdrop.Page } {
+    let from_left = backdrop.Page.random() < 0.5
+    let margin = 4.0 * p.scale
+    let v = p.visible
+    let speed = PEBBLE_SPEED + backdrop.Page.random() * PEBBLE_SPEED_JITTER
+    p.pebble = .Some(Pebble {
+        x: if from_left { v.left - margin } else { v.right + margin },
+        y: v.top + (v.bottom - v.top) * (0.15 + backdrop.Page.random() * 0.7),
+        vx: if from_left { speed } else { -speed },
+        vy: (backdrop.Page.random() - 0.5) * 0.05 * p.scale,
+    })
+}
+
+@overflow(wrap)
+priv fn Pinbed.paint(mut p: Pinbed, mut pixels: [u8]) {
+    std.slice.fill(mut pixels, 0)
+    let width = p.size.width
+    let lit_rise = 0.04 / p.scale
+    for pin in p.down {
+        let i = pin.to_u64()
+        let depth = p.depth[i].to_f64()
+        let rise = if i % width > 0 && i >= width { depth - p.depth[i - width - 1].to_f64() } else { 0.0 }
+        let level = depth * 0.7 + (if rise > lit_rise { 0.3 } else { 0.0 })
+        paint_white(mut pixels, i * 4, backdrop.byte(backdrop.round(backdrop.clamp(level, 0.0, 1.0) * 5.0) * 51.0))
+    }
+    p.lit = p.down.len() > 0
+}
+
+priv fn Pinbed.imprint_hand(mut p: Pinbed) {
+    std.slice.fill(mut p.depth, 0.0)
+    std.slice.fill(mut p.is_down, false)
+    p.down.clear()
+    let palm = 7.0 * p.scale
+    let at = Point { x: p.visible.left + 1.3 * palm, y: p.visible.bottom - 1.3 * palm }
+    p.push(at, palm, PRINT_DEPTH, 1.0)
+    for finger in FINGERS {
+        p.push(Point { x: at.x + finger.0 * p.scale, y: at.y + finger.1 * p.scale }, 2.2 * p.scale, PRINT_DEPTH, 1.0)
+    }
+    p.printed_in = .Some(p.visible)
+}
+
+priv fn Pinbed.relax(mut p: Pinbed) {
+    let kept: u64 = 0
+    for k in 0..p.down.len() {
+        let pin = p.down[k]
+        let i = pin.to_u64()
+        if p.now - p.pushed_at[i].to_f64() > HOLD_MS {
+            p.depth[i] = std.f64.max(0.0, p.depth[i].to_f64() - p.spring[i].to_f64()).to_f32()
+        }
+        if p.depth[i] > 0.0 {
+            p.down[kept] = pin
+            kept += 1
+        } else {
+            p.is_down[i] = false
+        }
+    }
+    p.down.truncate(kept)
+}
+
+priv fn Pinbed.step(mut p: Pinbed) needs { backdrop.Page } {
+    let press = 5.5 * p.scale
+    if p.tap_pending {
+        p.tap_pending = false
+        p.press_at = .Some(p.now)
+        p.push(p.pointer, press, TAP_DEPTH, 1.0)
+    }
+    if p.held && p.press_at is .Some(at) {
+        p.push(p.pointer, press, std.f64.min(1.0, HOLD_START + (p.now - at) / HOLD_RAMP_MS), GRAB)
+    } else if p.hovering && !(p.seen is .Some(seen) && seen.x == p.pointer.x && seen.y == p.pointer.y) {
+        p.push(p.pointer, 3.4 * p.scale, HOVER_DEPTH, GRAB)
+    }
+    p.seen = if p.hovering { .Some(p.pointer) } else { .None }
+    if p.input_pending {
+        p.input_pending = false
+        p.pebble = .None
+        p.pebble_at = .Some(p.now + PEBBLE_DELAY_MS + backdrop.Page.random() * PEBBLE_JITTER_MS)
+    }
+    if p.pebble_at is .Some(at) && p.now >= at {
+        p.pebble_at = .None
+        p.launch()
+    }
+    if p.pebble is .Some(pebble) {
+        let moved = Pebble { x: pebble.x + pebble.vx, y: pebble.y + pebble.vy, ..pebble }
+        p.push(Point { x: moved.x, y: moved.y }, 3.0 * p.scale, PEBBLE_DEPTH, 0.5)
+        let margin = 6.0 * p.scale
+        let gone = moved.x < p.visible.left - margin || moved.x > p.visible.right + margin
+        p.pebble = if gone { .None } else { .Some(moved) }
+    }
+    p.relax()
+}
+
+pub fn Pinbed.frame(mut p: Pinbed, now: f64, mut pixels: [u8]) -> u32 needs { backdrop.Page } {
+    p.now = now
+    if p.pristine {
+        p.pace.restart()
+        if p.printed_in is .Some(cells) && cells == p.visible { return 0 }
+        p.imprint_hand()
+        p.paint(mut pixels)
+        return PUT
+    }
+    for _ in 0..p.pace.due(now) { p.step() }
+    let asks: u32 = 0
+    if p.down.len() > 0 || p.lit {
+        p.paint(mut pixels)
+        asks = PUT
+    }
+    if p.held || p.down.len() > 0 || p.pebble.is_some() { return asks | WAKE }
+    p.pace.restart()
+    let .Some(at) = p.pebble_at else { return asks }
+    p.delay = std.f64.max(0.0, at - now)
+    asks | SLEEP
+}
+
+pub fn Pinbed.hear(mut p: Pinbed, e: Event) -> u32 {
+    match e.kind {
+        .Lift => {
+            if p.pristine { return 0 }
+            p.held = false
+            p.input_pending = true
+            if e.touch { p.hovering = false }
+            return WAKE
+        }
+        .Leave => {
+            p.hovering = false
+            return 0
+        }
+        .Move => if e.touch && !p.held { return 0 },
+        .Down => {
+            p.held = true
+            p.tap_pending = true
+        }
+    }
+    p.pointer = Point { x: e.x, y: e.y }
+    p.hovering = true
+    p.pristine = false
+    p.input_pending = true
+    WAKE
+}
+
+pub fn Pinbed.fit(mut p: Pinbed, visible: Cells) -> u32 {
+    p.visible = visible
+    if p.pristine { WAKE } else { 0 }
+}

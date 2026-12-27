@@ -1,5 +1,6 @@
 - Follow [Conventional Commits](https://www.conventionalcommits.org/) for every commit message.
-- `pnpm verify` is the whole gate. Never raise a limit in `guard.mjs` or `.oxlintrc.json`, or widen a layer's imports, without the owner's say: delete something instead.
+- Everything a frame needs worked out is Blood (`*.blood`), compiled to one wasm core. TypeScript only does what wasm cannot: elements, canvases, events and timers.
+- Work inside `nix develop`, which has the pinned `blood`. `pnpm core` rebuilds the core after a change to it, and `pnpm verify` is the whole gate. Never raise a limit in `guard.mjs` or `.oxlintrc.json`, or widen a layer's imports, without the owner's say: delete something instead.
 - Three layers: toys (`src/backdrop-toys/`) and `<emulated-canvas>` (`src/emulated-canvas/`) never import each other, and `<pixel-backdrop>` (`src/pixel-backdrop/`) imports both.
 - A golden digest changes only when what is on screen does: say in the commit what changed and why.
 - Extend an existing test before adding one, and test what a page would see, never how the code does it.

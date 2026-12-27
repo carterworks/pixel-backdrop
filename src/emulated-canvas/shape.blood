@@ -1,0 +1,295 @@
+/// How cells take their shape: static overlays, not masks on the display, as the compositor
+/// re-applies a mask to content that changes every frame.
+namespace backdrop.canvas
+
+@derive(Copy, Eq)
+enum Shape {
+    Square
+    Circle
+    Ring
+    Diamond
+    Hex
+    Triangle
+    Dash
+    Slash
+    Cross
+    Subpixel
+}
+
+fn Shape.named(name: str) -> Shape {
+    match name {
+        "circle" => .Circle,
+        "ring" => .Ring,
+        "diamond" => .Diamond,
+        "hex" => .Hex,
+        "triangle" => .Triangle,
+        "dash" => .Dash,
+        "slash" => .Slash,
+        "cross" => .Cross,
+        "subpixel" => .Subpixel,
+        _ => .Square,
+    }
+}
+
+struct Layer { name: str, columns: u64, width: f64, translate: str = "", mask: str = "" }
+
+fn Shape.covers(s: Shape) -> bool { s == .Triangle || s == .Subpixel }
+
+fn Shape.layers(s: Shape, columns: u64) -> Vec<Layer> {
+    let across = columns.to_f64()
+    match s {
+        .Hex => [Layer { name: "odd", columns, width: across, translate: "calc(var(--stride) / 2)" }],
+        .Triangle => [
+            Layer { name: "up", columns: columns + 1, width: across + 1.0, translate: "calc(var(--stride) / -2)" },
+            Layer { name: "down", columns: columns + 1, width: across + 1.0, translate: "calc(var(--stride) / -2)", mask: DOWN_TRIANGLES },
+        ],
+        .Subpixel => [Layer { name: "rgb", columns: columns * 3, width: across }],
+        _ => [],
+    }
+}
+
+fn Shape.source(s: Shape, layer: u64, column: i64, row: i64) -> i64 {
+    match s {
+        .Hex => if row % 2 == 1 { column } else { -1 },
+        .Triangle => column - (column + row + layer.to_i64()) % 2,
+        _ => column / 3,
+    }
+}
+
+const DOWN_TRIANGLES: str = "conic-gradient(from -45deg, #000 0 90deg, transparent 0) var(--stride) 0 / calc(2 * var(--stride)) calc(2 * var(--stride)), conic-gradient(from -45deg, #000 0 90deg, transparent 0) calc(2 * var(--stride)) var(--stride) / calc(2 * var(--stride)) calc(2 * var(--stride))"
+
+const INK: str = "var(--emulated-canvas-gap-color, Canvas)"
+const MATRIX: str = "#000"
+const CELL: str = "var(--scale)"
+const STRIDE: str = "var(--stride)"
+const THIN: str = "max(1px, var(--scale) * 0.22)"
+
+@derive(Copy)
+struct Shadow { opacity: f64, x: f64, y: f64 }
+
+struct Geometry { scale: f64, gap: f64, shape: Shape, shadow: Shadow }
+
+priv fn Geometry.lead(g: Geometry) -> f64 { std.f64.floor(g.gap / 2.0) }
+
+// An odd gap leaves the cell half a pixel off the tile's centre.
+priv fn Geometry.offset(g: Geometry) -> str { backdrop.text(g.lead() - g.gap / 2.0) }
+
+// Edges fade over one CSS pixel, as a hard stop aliases.
+priv fn band(angle: str, half: str, inside: str, outside: str) -> str {
+    "linear-gradient($angle, $outside calc(50% - $half - 0.5px), $inside calc(50% - $half + 0.5px) calc(50% + $half - 0.5px), $outside calc(50% + $half + 0.5px))"
+}
+
+priv fn disc(x: str, radius: str) -> str {
+    "radial-gradient(circle at $x 50%, #000 calc($radius - 0.5px), transparent calc($radius + 0.5px))"
+}
+
+priv fn corner(from: str, x: str, y: str) -> str {
+    "conic-gradient(from ${from}deg at calc(50% $x) calc(50% $y), $INK 0 90deg, transparent 0)"
+}
+
+priv fn Geometry.tile(g: Geometry, image: str) -> str { g.tile_at(image, "${g.offset()}px ${g.offset()}px") }
+priv fn Geometry.tile_at(_: Geometry, image: str, at: str) -> str { "$image $at / $STRIDE $STRIDE" }
+
+priv fn Geometry.stripes(g: Geometry, direction: str, ink: str) -> str {
+    let lead = backdrop.text(g.lead())
+    "repeating-linear-gradient($direction, $ink 0 ${lead}px, transparent 0 calc(${lead}px + $CELL), $ink 0 $STRIDE)"
+}
+
+priv fn Geometry.gaps(g: Geometry) -> Vec<str> {
+    if g.gap > 0.0 { [g.stripes("to right", INK), g.stripes("to bottom", INK)] } else { [] }
+}
+
+priv fn Geometry.outside(g: Geometry, angle: str, half: str) -> str { g.tile(band(angle, half, "transparent", INK)) }
+
+priv fn paint(layers: Vec<str>) -> Vec<str> {
+    if layers.len() == 0 { return ["background: none;"] }
+    let all = ""
+    for i in 0..layers.len() {
+        if i > 0 { all.push(", ") }
+        all.push(layers[i])
+    }
+    ["background: $all;"]
+}
+
+priv fn Geometry.hex_rows(g: Geometry, odd: bool) -> str {
+    let half = "calc($CELL * 0.51)"
+    let offset = g.offset()
+    let at = if odd { "calc(${offset}px + $STRIDE / 2) calc(${offset}px + $STRIDE)" } else { "${offset}px ${offset}px" }
+    let start = if odd { STRIDE } else { "0" }
+    """
+    background: $INK;
+    mask:
+      linear-gradient(#000 0 50%, transparent 0) 0 $start / $STRIDE calc(2 * $STRIDE) subtract,
+      ${g.tile_at(band("150deg", half, "#000", "transparent"), at)} intersect,
+      ${g.tile_at(band("30deg", half, "#000", "transparent"), at)} intersect,
+      ${g.tile_at(band("90deg", half, "#000", "transparent"), at)};
+    """
+}
+
+priv fn stroke(centre: str, shift: str) -> str {
+    let near = "($STRIDE * $centre + -${shift}px) * 0.7071"
+    let far = "($STRIDE * $centre + ${shift}px) * 0.7071"
+    "transparent calc($near + -0.5px), $INK calc($near + 0.5px) calc($far + -0.5px), transparent calc($far + 0.5px)"
+}
+
+priv fn Geometry.lattice(g: Geometry, angle: str) -> str {
+    let shift = backdrop.text(0.75 * g.gap)
+    let offset = g.offset()
+    "linear-gradient($angle, ${stroke("0.5", shift)}, ${stroke("2.5", shift)}) ${offset}px ${offset}px / calc(2 * $STRIDE) calc(2 * $STRIDE)"
+}
+
+priv fn Geometry.cut_out(g: Geometry) -> Vec<str> {
+    match g.shape {
+        .Square => paint(g.gaps()),
+        .Subpixel => {
+            if g.gap <= 0.0 { return paint([]) }
+            let between = std.f64.max(1.0, backdrop.round(g.gap / 2.0))
+            let before = backdrop.text(std.f64.floor(between / 2.0))
+            let after = backdrop.text(std.f64.ceil(between / 2.0))
+            let third = "calc($STRIDE / 3)"
+            paint([
+                "repeating-linear-gradient(to right, $MATRIX 0 ${before}px, transparent 0 calc($third - ${after}px), $MATRIX 0 $third)",
+                g.stripes("to bottom", MATRIX),
+            ])
+        }
+        .Circle => paint([g.tile("radial-gradient(circle calc($CELL / 2), transparent calc(100% - 0.5px), $INK calc(100% + 0.5px))")]),
+        .Ring => {
+            let outer = "calc($CELL / 2)"
+            let inner = "calc($CELL / 2 - max(1px, $CELL * 0.2))"
+            paint([g.tile("radial-gradient(circle, $INK calc($inner - 0.5px), transparent calc($inner + 0.5px) calc($outer - 0.5px), $INK calc($outer + 0.5px))")])
+        }
+        .Diamond => {
+            let half = "calc($CELL * 0.4384)"
+            paint([g.outside("45deg", half), g.outside("135deg", half)])
+        }
+        .Slash => paint([g.outside("135deg", "calc($THIN / 2)"), g.outside("45deg", "calc($CELL * 0.7071)")]),
+        .Cross => {
+            let arm = "calc($THIN / 2)"
+            let layers = g.gaps()
+            layers.push(g.tile(corner("0", "+ $arm", "- $arm")))
+            layers.push(g.tile(corner("90", "+ $arm", "+ $arm")))
+            layers.push(g.tile(corner("180", "- $arm", "+ $arm")))
+            layers.push(g.tile(corner("270", "- $arm", "- $arm")))
+            paint(layers)
+        }
+        .Dash => {
+            let radius = "calc($CELL * 0.2)"
+            let reach = "calc($CELL * 0.3)"
+            ["""
+            background: $INK;
+            mask:
+              linear-gradient(#000 0 0) subtract,
+              ${g.tile(disc("calc(50% + $reach)", radius))} add,
+              ${g.tile(disc("calc(50% - $reach)", radius))} add,
+              ${g.tile(band("90deg", reach, "#000", "transparent"))} intersect,
+              ${g.tile(band("0deg", radius, "#000", "transparent"))};
+            """]
+        }
+        .Hex => [g.hex_rows(true), g.hex_rows(false)],
+        .Triangle => {
+            if g.gap == 0.0 { return paint([]) }
+            paint([g.stripes("to bottom", INK), g.lattice("45deg"), g.lattice("135deg")])
+        }
+    }
+}
+
+const GLOW_STYLE: str = """
+
+:host {
+  isolation: isolate;
+}
+.glow {
+  image-rendering: auto;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+"""
+
+// The host isolates so the echo, lifted over the gap overlay, never rises above the page.
+priv fn Shadow.style(s: Shadow) -> str {
+    if s.opacity == 0.0 { return "" }
+    """
+
+    :host {
+      isolation: isolate;
+    }
+    .echo {
+      inset: 0 auto auto 0;
+      pointer-events: none;
+      position: absolute;
+      translate: ${backdrop.text(s.x)}px ${backdrop.text(s.y)}px;
+      z-index: 1;
+    }
+
+    """
+}
+
+priv fn Layer.style(l: Layer) -> str {
+    let mask = if l.mask.len() > 0 { "mask: ${l.mask};" } else { "" }
+    let translate = if l.translate.len() > 0 { "translate: ${l.translate};" } else { "" }
+    """
+
+    .${l.name} {
+      inline-size: calc(${backdrop.text(l.width)} * var(--stride));
+      inset: 0 auto auto 0;
+      $mask
+      pointer-events: none;
+      position: absolute;
+      $translate
+    }
+    """
+}
+
+/// The backing store stays bitmap-sized and CSS enlarges it, so a frame costs one tiny copy.
+/// Pixel edges sit half a gap back, inside the gaps, or a fractional devicePixelRatio shows slivers of the neighbouring cell.
+/// The canvas is inline so its negative margins cannot collapse through a block host.
+fn Geometry.style(g: Geometry, columns: u64, rows: u64) -> str {
+    let lead = g.lead()
+    let before = backdrop.text(-lead)
+    let after = backdrop.text(lead - g.gap)
+    let overhang = "${before}px ${after}px ${after}px ${before}px"
+    let out = """
+
+    :host {
+      --scale: var(--emulated-canvas-scale, ${backdrop.text(g.scale)}px);
+      --stride: calc(var(--scale) + ${backdrop.text(g.gap)}px);
+      display: inline-block;
+      line-height: 0;
+      overflow: clip;
+      position: relative;
+    }
+    canvas {
+      image-rendering: pixelated;
+      inline-size: calc($columns * var(--stride));
+      block-size: calc($rows * var(--stride));
+      margin: $overhang;
+      vertical-align: top;
+    }
+
+    """
+    let overlays = g.cut_out()
+    for at in 0..overlays.len() {
+        let which = if at == 0 { "after" } else { "before" }
+        out.push("""
+
+        :host::$which {
+          ${overlays[at]}
+          content: "";
+          inset: $overhang;
+          pointer-events: none;
+          position: absolute;
+        }
+        """)
+    }
+    out.push("\n")
+    for layer in g.shape.layers(columns) { out.push(layer.style()) }
+    out.push("\n")
+    if g.shape.covers() { out.push("canvas:not([class]) { visibility: hidden; }") }
+    out.push("\n")
+    if g.shape == .Subpixel { out.push(GLOW_STYLE) }
+    out.push("\n")
+    out.push(g.shadow.style())
+    out
+}

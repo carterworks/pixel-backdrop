@@ -1,0 +1,89 @@
+/// Still scenes. Sizes were tuned on an 80-column grid; `scale` is how many cells here span one of those.
+namespace backdrop
+
+@derive(Copy)
+pub struct Terrain { level: f64, relief: f64 }
+
+pub const HORIZON: Terrain = Terrain { level: 12.0, relief: 5.0 }
+pub const PEAKS: Terrain = Terrain { level: 19.0, relief: 9.0 }
+
+pub fn Noise.mottle(n: Noise, x: f64, y: f64) -> f64 {
+    (n.at(x / 15.0, y / 15.0) + 0.5 * n.at(x / 6.0 + 99.0, y / 6.0)) / 1.5
+}
+
+@overflow(wrap)
+pub fn landscape(seed: u32, land: Terrain, columns: u64, rows: u64, scale: f64, mut cells: [f32]) {
+    let ridge = Noise.new(seed ^ 7)
+    let mottle = Noise.new(seed)
+    for column in 0..columns {
+        let x = column.to_f64()
+        let top = rows.to_f64() - land.level * scale
+            - land.relief * scale * (ridge.at(x / (18.0 * scale), 0.5) + 0.3 * ridge.at(x / (5.0 * scale), 9.0))
+        for row in high(0, ceil(top)).to_u64()..rows {
+            let y = row.to_f64()
+            let value = 0.35 + mottle.mottle(x / scale, y / scale) * 0.5 + std.f64.min(0.3, (y - top) / (30.0 * scale))
+            cells[row * columns + column] = clamp(value, 0.15, 1.0).to_f32()
+        }
+    }
+}
+
+priv fn ridged(n: Noise, x: f64, y: f64, octaves: u64) -> f64 {
+    let sum: f64 = 0.0
+    let total: f64 = 0.0
+    let weight: f64 = 1.0
+    let frequency: f64 = 1.0
+    for octave in 0..octaves {
+        sum += weight * (1.0 - n.at(x * frequency + octave.to_f64() * 31.0, y * frequency).abs())
+        total += weight
+        weight /= 2.0
+        frequency *= 2.1
+    }
+    sum / total
+}
+
+priv fn rock(n: Noise, x: f64, y: f64, scale: f64) -> f64 {
+    ridged(n, x / (25.0 * scale), y / (25.0 * scale), 5) + 2.0 * ridged(n, x / (70.0 * scale) + 50.0, y / (70.0 * scale), 2)
+}
+
+@overflow(wrap)
+pub fn crags(seed: u32, columns: u64, rows: u64, scale: f64, mut cells: [f32]) {
+    let n = Noise.new(seed)
+    let jitter = Dice { state: seed }
+    for column in 0..columns {
+        let x = column.to_f64()
+        let height = ridged(n, x / (45.0 * scale), 0.5, 4)
+        let top = rows.to_f64() - 18.0 * scale - 22.0 * scale * (height * height)
+        for row in high(0, ceil(top)).to_u64()..rows {
+            let y = row.to_f64()
+            let across = rock(n, x + 1.0, y, scale) - rock(n, x - 1.0, y, scale)
+            let down = rock(n, x, y + 1.0, scale) - rock(n, x, y - 1.0, scale)
+            let lit = std.f64.tanh(3.0 * scale * (0.8 * across - 0.6 * down))
+            let shade = 0.74 - 0.4 * lit + (jitter.roll() - 0.5) * 0.36
+            cells[row * columns + column] = clamp(shade, 0.3, 1.0).to_f32()
+        }
+    }
+}
+
+@export("pb_terrains")
+pub fn terrains() needs { Page } {
+    for land in [HORIZON, PEAKS] {
+        Page.say(text(land.level))
+        Page.say(text(land.relief))
+    }
+}
+
+@export("pb_landscape")
+pub fn draw_landscape(seed: u32, level: f64, relief: f64, columns: u32, rows: u32, scale: f64, mut cells: [f32]) {
+    landscape(seed, Terrain { level, relief }, columns.to_u64(), rows.to_u64(), scale, mut cells)
+}
+
+@export("pb_crags")
+pub fn draw_crags(seed: u32, columns: u32, rows: u32, scale: f64, mut cells: [f32]) {
+    crags(seed, columns.to_u64(), rows.to_u64(), scale, mut cells)
+}
+
+@export("pb_texture_new")
+pub fn open_texture(seed: u32) -> u64 { std.hot.box_new(Noise.new(seed)) }
+
+@export("pb_texture_at")
+pub fn texture_at(texture: u64, x: f64, y: f64) -> f64 { std.hot.with_box_mut<Noise, f64>(texture) { n => n.mottle(x, y) } }

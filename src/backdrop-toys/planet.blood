@@ -1,0 +1,204 @@
+namespace backdrop.toys
+
+// Land in 10° cells, from 90°N and 180°W.
+const LAND: [str; 18] = [
+    "............###.....................",
+    ".......#########..........###.......",
+    ".####.#####..##.#..#################",
+    "..##.#####.#.....#.################.",
+    ".....########....######.#########...",
+    "......######.....###..###########...",
+    ".......###......########.#######....",
+    "........##......######.#..#.###.....",
+    "..........###.....######.....###....",
+    "..........#####.....####.....#####..",
+    "..........######....####.......###..",
+    "...........###......###.......#####.",
+    "...........##........#.........##...",
+    "...........#......................#.",
+    "...........#........................",
+    "...........##.......................",
+    "######.....#########################",
+    "####################################",
+]
+const SPHERE_POINTS: u64 = 16000
+const CITIES: u64 = 80
+const SPIRE: f64 = 1.015
+const TILT: f64 = 0.55
+const DRIFT: f64 = 0.00003
+const DRIFT_MS: f64 = 15000.0
+const EASE_OUT_MS: f64 = 8000.0
+const FRICTION: f64 = 0.96
+const STILL_SPEED: f64 = 0.000001
+const FLING_MS: f64 = 100.0
+
+@derive(Copy)
+struct Dot { x: f64, y: f64, z: f64 }
+
+pub struct Planet {
+    size: Size
+    points: Vec<Dot> = []
+    cities: Vec<Dot> = []
+    cx: f64 = 0.0
+    cy: f64 = 0.0
+    radius: f64 = 1.0
+    angle: f64 = 0.0
+    speed: f64 = DRIFT
+    direction: f64 = 1.0
+    touched_at: f64
+    now: f64
+    held: bool = false
+    dragging: bool = false
+    drag_x: f64 = 0.0
+    moved_at: f64 = 0.0
+    pace: Pace
+}
+
+pub fn Planet.new(size: Size, visible: Cells, clock: f64) -> Planet {
+    let p = Planet { size, touched_at: clock, now: clock, pace: Pace { step: STEP_MS, most: 100.0 } }
+    for i in 0..SPHERE_POINTS {
+        let y = 1.0 - 2.0 * (i.to_f64() + 0.5) / SPHERE_POINTS.to_f64()
+        let r = (1.0 - y * y).sqrt()
+        let x = std.f64.cos(i.to_f64() * 2.39996) * r
+        let z = std.f64.sin(i.to_f64() * 2.39996) * r
+        let row = std.num.min((90.0 - std.f64.asin(y) * 180.0 / backdrop.PI) / 10.0, 17.0).to_u64()
+        let column = (std.f64.atan2(z, x) * 18.0 / backdrop.PI + 18.0).to_u64() % 36
+        if LAND[row].byte(column) == '#' { p.points.push(Dot { x: single(x), y: single(y), z: single(z) }) }
+    }
+    let dice = backdrop.Dice { state: 9 }
+    while p.cities.len() < CITIES {
+        let dot = p.points[(dice.roll() * p.points.len().to_f64()).to_u64()]
+        if dot.y.abs() < 0.8 { p.cities.push(dot) }
+    }
+    let _ = p.fit(visible)
+    p
+}
+
+priv fn single(x: f64) -> f64 { x.to_f32().to_f64() }
+
+pub fn Planet.fit(mut p: Planet, v: Cells) -> u32 {
+    let across = v.right - v.left
+    let tall = v.bottom - v.top
+    let size = std.f64.min(tall, across * 9.0 / 16.0)
+    let portrait = backdrop.clamp((1.0 - across / tall) * 16.0 / 7.0, 0.0, 1.0)
+    p.cx = v.right - 0.46 * size
+    p.cy = v.bottom + (0.42 - 0.88 * portrait) * size
+    p.radius = 1.15 * size
+    WAKE
+}
+
+@derive(Copy)
+struct Turn { sin: f64, cos: f64, tilt_sin: f64, tilt_cos: f64 }
+
+priv fn Planet.project(p: Planet, dot: Dot, lift: f64, t: Turn) -> Dot {
+    let x = dot.x * lift
+    let y = dot.y * lift
+    let z = dot.z * lift
+    let turned = x * t.sin + z * t.cos
+    Dot {
+        x: p.cx + (x * t.cos - z * t.sin) * p.radius,
+        y: p.cy - (y * t.tilt_cos - turned * t.tilt_sin) * p.radius,
+        z: y * t.tilt_sin + turned * t.tilt_cos,
+    }
+}
+
+priv fn Planet.mark(p: Planet, x: f64, y: f64, level: f64, mut pixels: [u8]) {
+    let at_x = backdrop.nearest(x)
+    let at_y = backdrop.nearest(y)
+    if at_x < 0 || at_y < 0 || at_x >= p.size.columns() || at_y >= p.size.rows() { return }
+    plot(mut pixels, (at_y * p.size.columns() + at_x).to_u64(), level * 255.0)
+}
+
+priv fn Planet.paint(p: Planet, mut pixels: [u8]) {
+    std.slice.fill(mut pixels, 0)
+    let t = Turn {
+        sin: std.f64.sin(p.angle),
+        cos: std.f64.cos(p.angle),
+        tilt_sin: std.f64.sin(TILT),
+        tilt_cos: std.f64.cos(TILT),
+    }
+    for dot in p.points {
+        let at = p.project(dot, 1.0, t)
+        if at.z > 0.05 { p.mark(at.x, at.y, 0.16 + at.z * 0.22, mut pixels) }
+    }
+    let turn = backdrop.PI
+    while turn < 2.0 * backdrop.PI {
+        if backdrop.nearest(turn * p.radius) % 2 == 0 {
+            p.mark(p.cx + std.f64.cos(turn) * p.radius, p.cy + std.f64.sin(turn) * p.radius, 0.3, mut pixels)
+        }
+        turn += 0.6 / p.radius
+    }
+    for city in p.cities {
+        let base = p.project(city, 1.0, t)
+        if base.z < 0.1 { continue }
+        let tip = p.project(city, SPIRE, t)
+        let x = backdrop.nearest(base.x)
+        let y = backdrop.nearest(base.y)
+        let tip_x = backdrop.nearest(tip.x)
+        let tip_y = backdrop.nearest(tip.y)
+        let length = backdrop.high(1, backdrop.high((tip_x - x).abs(), (tip_y - y).abs()))
+        let line = Line.between(x, y, tip_x, tip_y)
+        while line.next() is .Some(at) {
+            let along = backdrop.high((at.0 - x).abs(), (at.1 - y).abs())
+            p.mark(at.0.to_f64(), at.1.to_f64(), 0.3 + 0.1 * along.to_f64() / length.to_f64(), mut pixels)
+        }
+    }
+}
+
+priv fn Planet.drift(p: Planet) -> f64 {
+    if p.held { return 0.0 }
+    let easing = (p.now - p.touched_at - DRIFT_MS) / EASE_OUT_MS
+    if easing >= 1.0 { return 0.0 }
+    if easing <= 0.0 { return DRIFT * p.direction }
+    DRIFT * p.direction / 2.0 * (1.0 + std.f64.cos(backdrop.PI * easing))
+}
+
+priv fn Planet.coast(mut p: Planet) {
+    let target = p.drift()
+    p.angle += p.speed * STEP_MS
+    p.speed = target + (p.speed - target) * FRICTION
+    if (p.speed - target).abs() < STILL_SPEED { p.speed = target }
+}
+
+pub fn Planet.frame(mut p: Planet, now: f64, mut pixels: [u8]) -> u32 {
+    p.now = now
+    if p.held && now - p.moved_at > FLING_MS { p.speed = 0.0 }
+    if !p.dragging {
+        for _ in 0..p.pace.due(now) { p.coast() }
+    }
+    p.paint(mut pixels)
+    if !p.dragging && (p.speed != 0.0 || p.drift() != 0.0) { return WAKE | PUT }
+    p.pace.restart()
+    PUT
+}
+
+pub fn Planet.hear(mut p: Planet, e: Event) -> u32 {
+    if e.kind is .Down {
+        p.held = true
+        p.drag_x = e.x
+        p.moved_at = e.clock
+        p.touched_at = e.clock
+        return CAPTURE
+    }
+    if !p.held { return 0 }
+    match e.kind {
+        .Move => {
+            p.dragging = true
+            let turn = (p.drag_x - e.x) / p.radius
+            p.angle += turn
+            p.speed += (turn / std.f64.max(1.0, e.clock - p.moved_at) - p.speed) * 0.5
+            p.drag_x = e.x
+            p.moved_at = e.clock
+            WAKE
+        }
+        .Lift => {
+            p.held = false
+            p.dragging = false
+            p.touched_at = e.clock
+            if p.speed != 0.0 { p.direction = backdrop.sign(p.speed) }
+            if e.clock - p.moved_at > FLING_MS { p.speed = 0.0 }
+            WAKE
+        }
+        _ => 0,
+    }
+}

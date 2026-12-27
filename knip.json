@@ -6,5 +6,6 @@
     "src/lib/landscape.ts",
     "custom-elements-manifest.config.mjs"
   ],
-  "project": ["src/**/*.ts", "*.{js,mjs}"]
+  "project": ["src/**/*.ts", "*.{js,mjs}"],
+  "ignoreBinaries": ["blood"]
 }

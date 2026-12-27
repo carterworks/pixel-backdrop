@@ -1,0 +1,105 @@
+namespace backdrop.look
+
+const TUNED_GRID: f64 = 80.0
+
+/// Says an element, one of its attributes or styles, and `=` with its value or nothing to unset it.
+priv fn set(element: str, name: str, value: Option<str>) needs { backdrop.Page } {
+    backdrop.Page.say(element)
+    backdrop.Page.say(name)
+    backdrop.Page.say(if value is .Some(to) { "=$to" } else { "" })
+}
+
+priv fn flag(on: bool) -> Option<str> { if on { .Some("") } else { .None } }
+
+priv fn luma(css: str) -> Option<f64> {
+    let .Some(c) = backdrop.Rgb.hex(css) else { return .None }
+    .Some(c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722)
+}
+
+priv fn negative(base: str, ink: str) -> bool {
+    let .Some(from) = luma(base) else { return false }
+    let .Some(to) = luma(ink) else { return false }
+    to < from
+}
+
+struct Scale { ink: str, stops: str = "", levels: Option<str> = .None, dither: bool = false, invert: bool = false }
+
+priv fn scale(given: backdrop.Pairs, base: str, ink: str) -> Option<Scale> {
+    if !given.has("color") {
+        return .Some(Scale {
+            ink: ink.clone(),
+            stops: given.get("stops") ?? "",
+            levels: given.get("levels"),
+            dither: given.has("dither"),
+            invert: given.has("picture") && negative(base, ink),
+        })
+    }
+    let .Some(brightest) = given.get("toyInk") else { return .None }
+    .Some(Scale { ink: move brightest, stops: given.get("toyStops") ?? "" })
+}
+
+// Plain paint rather than a blend, which is re-blended on every present.
+priv fn vignette(given: backdrop.Pairs, base: str) -> Option<str> {
+    let .Some(clear) = given.get("vignetteClear") else { return .None }
+    let .Some(screen) = backdrop.Rgb.hex(base) else { return .None }
+    let .Some(edge) = backdrop.Rgb.hex(given.get("vignetteEdge") ?? "") else { return .None }
+    let factor = backdrop.Rgb { r: edge.r / 255.0, g: edge.g / 255.0, b: edge.b / 255.0 }
+    let paint = backdrop.multiply_overlay(screen, factor)
+    let r = backdrop.nearest(paint.colour.r)
+    let g = backdrop.nearest(paint.colour.g)
+    let b = backdrop.nearest(paint.colour.b)
+    let alpha = backdrop.text(backdrop.round(paint.alpha * 1000.0) / 1000.0)
+    .Some("radial-gradient(farthest-corner, transparent $clear%, rgb($r $g $b / $alpha))")
+}
+
+@export("pb_look")
+fn resolve(wire: [u8]) needs { backdrop.Page } {
+    let given = backdrop.Pairs.read(wire)
+    let base = given.get("base") ?? ""
+    let ink = given.get("ink") ?? ""
+    let columns = given.number("columns") ?? 0.0
+    let gap = given.get("gap") ?? ""
+    let feature = given.number("noiseScale")
+    // A tweaked ghost sets both responses itself.
+    let tweaked = given.has("tweakedGhost")
+
+    set("canvas", "data-gap", .Some(gap.clone()))
+    set("canvas", "data-shape", given.get("shape"))
+    set("canvas", "data-scale", given.get("scale"))
+    set("canvas", "data-noise-scale", .Some(if feature is .Some(size) { backdrop.text(size * columns / TUNED_GRID) } else { "NaN" }))
+    set("canvas", "data-noise-speed", given.get("noiseSpeed"))
+    set("canvas", "data-ghost", given.get("ghost"))
+    set("canvas", "data-ghost-rise", if tweaked { Option<str>.None } else { given.get("ghostRise") })
+    set("canvas", "data-ghost-fall", if tweaked { Option<str>.None } else { given.get("ghostFall") })
+    set("canvas", "data-noise", given.get("noise"))
+    set("canvas", "data-shadow", given.get("shadow"))
+    set("canvas", "data-shadow-x", given.get("shadowX"))
+    set("canvas", "data-shadow-y", given.get("shadowY"))
+    let palette = scale(given, base, ink)
+    if palette is .Some(p) {
+        set("canvas", "data-palette-base", .Some(base.clone()))
+        set("canvas", "data-palette-ink", .Some(p.ink.clone()))
+        set("canvas", "data-palette-stops", if p.stops.len() > 0 { .Some(p.stops.clone()) } else { Option<str>.None })
+        set("canvas", "data-palette-levels", p.levels)
+        set("canvas", "data-palette-dither", flag(p.dither))
+        set("canvas", "data-palette-invert", flag(p.invert))
+    } else {
+        for name in ["base", "ink", "stops", "levels", "dither", "invert"] { set("canvas", "data-palette-$name", .None) }
+    }
+    // Large viewport units, or the grid jumps as mobile toolbars slide.
+    let fit = "max(1px, round(up, max(100lvw, 100lvh) / ${backdrop.text(columns)}, 1px) - ${gap}px)"
+    set("canvas", "--emulated-canvas-scale", if given.has("autoFit") { .Some(fit) } else { Option<str>.None })
+
+    let screen: Option<str> = if (given.get("shape") ?? "") == "subpixel" {
+        .Some("#000")
+    } else if given.has("look") {
+        .Some(base.clone())
+    } else {
+        .None
+    }
+    set("host", "--backdrop-display-screen", screen)
+    set("host", "--backdrop-display-grid", given.get("grid"))
+    set("host", "--backdrop-display-vignette", vignette(given, base))
+    set("host", "data-disabled", flag(!given.has("enabled")))
+    set("host", "data-vignette", flag(given.has("vignetteClear")))
+}

@@ -1,0 +1,292 @@
+namespace backdrop.toys
+
+const RADIUS: f64 = 14.0
+const BEAM: f64 = 1.3
+const HUES: u64 = 18
+const ACROSS: u64 = 7
+const INDEX: f64 = 1.42
+// Real glass spreads by about 0.02, too little to fan out across a few dozen pixels.
+const DISPERSION: f64 = 0.2
+const BOUNCES: u64 = 6
+const SPIN: f64 = 2.0 * backdrop.PI / 60000.0
+const SPIN_MS: f64 = 15000.0
+const SPIN_OUT_MS: f64 = 4000.0
+const KICK: f64 = 2.0 * backdrop.PI / 1500.0
+const KICK_FADE_MS: f64 = 900.0
+const SPUN: f64 = SPIN / 100.0
+const SQUEEZE: f64 = 0.12
+const PRESS_MS: f64 = 240.0
+const EXPOSURE: f64 = 3.0
+const LIGHT: f64 = 4.0
+const GLASS: backdrop.Rgb = backdrop.Rgb { r: 0.12, g: 0.15, b: 0.2 }
+
+@derive(Copy)
+struct Hue { light: backdrop.Rgb, index: f64 }
+
+@derive(Copy)
+struct Ray { x: f64, y: f64, dx: f64, dy: f64 }
+
+@derive(Copy)
+struct Hit { along: f64, normal: Point }
+
+pub struct Prism {
+    size: Size
+    scale: f64
+    light: Vec<f32>
+    tone: Vec<u8>
+    hues: Vec<Hue>
+    corners: [Point; 3] = [Point {}, Point {}, Point {}]
+    centre: Point = Point {}
+    from: Point
+    angle: f64
+    kick: f64 = 0.0
+    touched_at: Option<f64> = .None
+    pressed_at: f64 = std.f64.NEG_INFINITY
+    last: Option<f64> = .None
+    dirty: bool = true
+}
+
+priv fn channel(degrees: f64, turn: f64) -> f64 {
+    let k = (turn + degrees / 30.0) % 12.0
+    0.5 - 0.5 * std.f64.max(-1.0, std.f64.min(std.f64.min(k - 3.0, 9.0 - k), 1.0))
+}
+
+priv fn spectrum() -> Vec<Hue> {
+    let hues: Vec<Hue> = []
+    let sum = backdrop.Rgb { r: 0.0, g: 0.0, b: 0.0 }
+    for hue in 0..HUES {
+        let t = hue.to_f64() / (HUES - 1).to_f64()
+        let light = backdrop.Rgb { r: channel(270.0 * t, 0.0), g: channel(270.0 * t, 8.0), b: channel(270.0 * t, 4.0) }
+        sum = backdrop.Rgb { r: sum.r + light.r, g: sum.g + light.g, b: sum.b + light.b }
+        hues.push(Hue { light, index: single(INDEX + DISPERSION * t) })
+    }
+    for hue in mut hues {
+        hue.light.r = single(single(hue.light.r) * (LIGHT / (sum.r * ACROSS.to_f64())))
+        hue.light.g = single(single(hue.light.g) * (LIGHT / (sum.g * ACROSS.to_f64())))
+        hue.light.b = single(single(hue.light.b) * (LIGHT / (sum.b * ACROSS.to_f64())))
+    }
+    hues
+}
+
+pub fn Prism.new(size: Size, visible: Cells) -> Prism {
+    let length = backdrop.hypot(-1.0, 0.3)
+    let p = Prism {
+        size,
+        scale: size.scale(),
+        light: Vec.filled(size.area() * 3, 0.0),
+        tone: Vec.from_fn(1024) { at => backdrop.byte(255.0 * (1.0 - std.f64.exp(-at.to_f64() / 256.0 * EXPOSURE))) },
+        hues: spectrum(),
+        from: Point { x: -1.0 / length, y: 0.3 / length },
+        angle: -backdrop.PI / 2.0,
+    }
+    let _ = p.fit(visible)
+    p
+}
+
+pub fn Prism.fit(mut p: Prism, v: Cells) -> u32 {
+    p.centre = Point { x: (v.left + v.right) / 2.0, y: (v.top + v.bottom) / 2.0 }
+    p.dirty = true
+    WAKE
+}
+
+priv fn Prism.drift(mut p: Prism, now: f64) -> f64 {
+    let touched = p.touched_at ?? now
+    p.touched_at = .Some(touched)
+    let easing = (now - touched - SPIN_MS) / SPIN_OUT_MS
+    if easing <= 0.0 { return SPIN }
+    if easing >= 1.0 { return 0.0 }
+    SPIN / 2.0 * (1.0 + std.f64.cos(backdrop.PI * easing))
+}
+
+priv fn Prism.squeeze(p: Prism, now: f64) -> f64 {
+    let progress = (now - p.pressed_at) / PRESS_MS
+    if progress >= 0.0 && progress < 1.0 { std.f64.sin(backdrop.PI * progress) } else { 0.0 }
+}
+
+priv fn Prism.place(mut p: Prism, squeezed: f64) {
+    let radius = RADIUS * p.scale * (1.0 - SQUEEZE * squeezed)
+    for corner in 0..3 {
+        let at = p.angle + corner.to_f64() * 2.0 * backdrop.PI / 3.0
+        p.corners[corner] = Point { x: p.centre.x + radius * std.f64.cos(at), y: p.centre.y + radius * std.f64.sin(at) }
+    }
+}
+
+// Checked, 64-bit multiplies are calls on wasm, which would double what a frame costs.
+@overflow(wrap)
+priv fn Prism.stroke(mut p: Prism, x0: f64, y0: f64, x1: f64, y1: f64, c: backdrop.Rgb) {
+    let steps = backdrop.ceil(backdrop.hypot(x1 - x0, y1 - y0) * 2.0)
+    if steps == 0 { return }
+    let width = p.size.columns()
+    let rows = p.size.rows()
+    let last = steps.to_f64()
+    for step in 0..steps + 1 {
+        let x = x0 + (x1 - x0) * step.to_f64() / last - 0.5
+        let y = y0 + (y1 - y0) * step.to_f64() / last - 0.5
+        let column = backdrop.cell(x)
+        let row = backdrop.cell(y)
+        let fx = x - column.to_f64()
+        let fy = y - row.to_f64()
+        for dy: i64 in 0..2 {
+            let py = row + dy
+            if py < 0 || py >= rows { continue }
+            let wy = if dy == 0 { 1.0 - fy } else { fy }
+            for dx: i64 in 0..2 {
+                let px = column + dx
+                if px < 0 || px >= width { continue }
+                let weight = 0.5 * wy * (if dx == 0 { 1.0 - fx } else { fx })
+                let at = ((py * width + px) * 3).to_u64()
+                p.light[at] = (p.light[at].to_f64() + c.r * weight).to_f32()
+                p.light[at + 1] = (p.light[at + 1].to_f64() + c.g * weight).to_f32()
+                p.light[at + 2] = (p.light[at + 2].to_f64() + c.b * weight).to_f32()
+            }
+        }
+    }
+}
+
+priv fn Prism.inside(p: Prism, x: f64, y: f64) -> bool {
+    let sign: f64 = 0.0
+    for edge in 0..3 {
+        let a = p.corners[edge]
+        let b = p.corners[(edge + 1) % 3]
+        let side = backdrop.sign((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x))
+        if sign != 0.0 && side != sign { return false }
+        sign = side
+    }
+    true
+}
+
+priv fn Prism.meet(p: Prism, ray: Ray) -> Option<Hit> {
+    let nearest: Option<Hit> = .None
+    let along = std.f64.INFINITY
+    for edge in 0..3 {
+        let a = p.corners[edge]
+        let b = p.corners[(edge + 1) % 3]
+        let ex = b.x - a.x
+        let ey = b.y - a.y
+        let denominator = ray.dx * ey - ray.dy * ex
+        if denominator.abs() < 1e-9 { continue }
+        let t = ((a.x - ray.x) * ey - (a.y - ray.y) * ex) / denominator
+        let u = ((a.x - ray.x) * ray.dy - (a.y - ray.y) * ray.dx) / denominator
+        if t > 1e-6 && u >= 0.0 && u <= 1.0 && t < along {
+            along = t
+            let length = backdrop.hypot(ex, ey)
+            nearest = .Some(Hit { along, normal: Point { x: ey / length, y: -ex / length } })
+        }
+    }
+    nearest
+}
+
+priv fn run(at: f64, direction: f64, end: f64) -> f64 {
+    if direction > 0.0 { (end - at) / direction } else if direction < 0.0 { -at / direction } else { std.f64.INFINITY }
+}
+
+priv fn Prism.reach(p: Prism, ray: Ray) -> f64 {
+    std.f64.min(run(ray.x, ray.dx, p.size.width.to_f64()), run(ray.y, ray.dy, p.size.height.to_f64()))
+}
+
+priv fn Prism.trace(mut p: Prism, start: Ray, hue: Hue) {
+    let ray = start
+    let in_glass = p.inside(ray.x, ray.y)
+    for bounce in 0..BOUNCES + 1 {
+        let met = if bounce == BOUNCES { Option<Hit>.None } else { p.meet(ray) }
+        let .Some(hit) = met else {
+            let reach = std.f64.max(0.0, p.reach(ray))
+            p.stroke(ray.x, ray.y, ray.x + ray.dx * reach, ray.y + ray.dy * reach, hue.light)
+            return
+        }
+        let x = ray.x + ray.dx * hit.along
+        let y = ray.y + ray.dy * hit.along
+        p.stroke(ray.x, ray.y, x, y, hue.light)
+        let facing = if hit.normal.x * ray.dx + hit.normal.y * ray.dy > 0.0 { -1.0 } else { 1.0 }
+        let normal = Point { x: hit.normal.x * facing, y: hit.normal.y * facing }
+        let ratio = if in_glass { hue.index } else { 1.0 / hue.index }
+        let cosine = -(normal.x * ray.dx + normal.y * ray.dy)
+        let bent = 1.0 - ratio * ratio * (1.0 - cosine * cosine)
+        let dx = ray.dx
+        let dy = ray.dy
+        if bent < 0.0 {
+            dx += 2.0 * cosine * normal.x
+            dy += 2.0 * cosine * normal.y
+        } else {
+            let along = ratio * cosine - bent.sqrt()
+            dx = ratio * dx + along * normal.x
+            dy = ratio * dy + along * normal.y
+            in_glass = !in_glass
+        }
+        let length = backdrop.hypot(dx, dy)
+        dx /= length
+        dy /= length
+        ray = Ray { x: x + dx * 1e-4, y: y + dy * 1e-4, dx, dy }
+    }
+}
+
+priv fn Prism.shine(mut p: Prism, squeezed: f64) {
+    p.place(squeezed)
+    std.slice.fill(mut p.light, 0.0)
+    let glow = 1.0 + 3.0 * squeezed
+    let glass = backdrop.Rgb { r: GLASS.r * glow, g: GLASS.g * glow, b: GLASS.b * glow }
+    for edge in 0..3 {
+        let a = p.corners[edge]
+        let b = p.corners[(edge + 1) % 3]
+        p.stroke(a.x, a.y, b.x, b.y, glass)
+    }
+    let reach = p.reach(Ray { x: p.centre.x, y: p.centre.y, dx: p.from.x, dy: p.from.y })
+    let source = Point { x: p.centre.x + p.from.x * reach, y: p.centre.y + p.from.y * reach }
+    for ray in 0..ACROSS {
+        let offset = BEAM * p.scale * (2.0 * ray.to_f64() / (ACROSS - 1).to_f64() - 1.0)
+        let start = Ray { x: source.x + p.from.y * offset, y: source.y - p.from.x * offset, dx: -p.from.x, dy: -p.from.y }
+        for hue in 0..HUES {
+            let shade = p.hues[hue]
+            p.trace(start, shade)
+        }
+    }
+}
+
+priv fn Prism.expose(p: Prism, at: u64) -> u8 { p.tone[std.num.min((p.light[at].to_f64() * 256.0).to_u64(), 1023)] }
+
+@overflow(wrap)
+pub fn Prism.frame(mut p: Prism, now: f64, mut pixels: [u8]) -> u32 {
+    let elapsed = if p.last is .Some(last) { now - last } else { 0.0 }
+    p.last = .Some(now)
+    p.kick *= std.f64.exp(-elapsed / KICK_FADE_MS)
+    if p.kick < SPUN { p.kick = 0.0 }
+    let speed = p.drift(now) + p.kick
+    let squeezed = p.squeeze(now)
+    if speed > 0.0 || squeezed > 0.0 || now - p.pressed_at < PRESS_MS {
+        p.angle += speed * elapsed
+        p.dirty = true
+    }
+    if !p.dirty {
+        p.last = .None
+        return 0
+    }
+    p.dirty = false
+    p.shine(squeezed)
+    for cell in 0..p.size.area() {
+        let r = p.expose(cell * 3)
+        let g = p.expose(cell * 3 + 1)
+        let b = p.expose(cell * 3 + 2)
+        let alpha = std.num.max(r, std.num.max(g, b))
+        let lift = if alpha == 0 { 0.0 } else { 255.0 / alpha.to_f64() }
+        pixels[cell * 4] = backdrop.byte(r.to_f64() * lift)
+        pixels[cell * 4 + 1] = backdrop.byte(g.to_f64() * lift)
+        pixels[cell * 4 + 2] = backdrop.byte(b.to_f64() * lift)
+        pixels[cell * 4 + 3] = alpha
+    }
+    WAKE | PUT
+}
+
+pub fn Prism.hear(mut p: Prism, e: Event) -> u32 {
+    if e.kind is .Lift | .Leave { return 0 }
+    let dx = e.x - p.centre.x
+    let dy = e.y - p.centre.y
+    let length = backdrop.hypot(dx, dy)
+    if length > RADIUS * p.scale { p.from = Point { x: dx / length, y: dy / length } }
+    p.touched_at = .Some(e.clock)
+    p.dirty = true
+    if e.kind is .Down {
+        p.kick += KICK
+        p.pressed_at = e.clock
+    }
+    WAKE
+}

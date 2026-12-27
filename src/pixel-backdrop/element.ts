@@ -9,7 +9,7 @@ import {
   type BackdropKnobs,
   type KnobDefaults,
 } from "./knobs.ts";
-import { resolveKnobs, resolveLook } from "./look.ts";
+import { applyLook, resolveKnobs } from "./look.ts";
 
 export type { BackdropDisplay, DisplayLook } from "./display.ts";
 export type { BackdropKnobs } from "./knobs.ts";
@@ -159,21 +159,10 @@ export class PixelBackdrop extends HTMLElement {
   #apply() {
     const canvas = this.#canvas;
     if (canvas === undefined) return;
-    const look = resolveLook({ ...this.#state(), columns: canvas.width });
     const { paletteBase } = canvas.dataset;
-    for (const [key, value] of Object.entries(look.data)) {
-      // Every write reconfigures the canvas's passes and re-presents it.
-      if (canvas.dataset[key] === value) continue;
-      if (value === undefined) delete canvas.dataset[key];
-      else canvas.dataset[key] = value;
-    }
-    setStyles(canvas, look.canvasStyle);
-    setStyles(this, look.hostStyle);
-    for (const [name, on] of Object.entries(look.hostFlags)) {
-      this.toggleAttribute(name, on);
-    }
+    applyLook(this.#state(), this, canvas);
     // The ghost would cross-fade the old palette through grey, so a new unlit colour starts afresh.
-    const unlit = look.data.paletteBase ?? resolveKnobs(this.#state()).base;
+    const unlit = canvas.dataset.paletteBase ?? this.knobs.base;
     if (paletteBase !== undefined && paletteBase !== unlit) canvas.reset();
   }
 
@@ -190,17 +179,6 @@ function run(toy: Toy, canvas: EmulatedCanvas) {
     stopRelay();
     stopToy();
   };
-}
-
-function setStyles(
-  element: HTMLElement,
-  styles: Record<string, string | undefined>,
-) {
-  for (const [name, value] of Object.entries(styles)) {
-    if (element.style.getPropertyValue(name) === (value ?? "")) continue;
-    if (value === undefined) element.style.removeProperty(name);
-    else element.style.setProperty(name, value);
-  }
 }
 
 if (!customElements.get("pixel-backdrop")) {

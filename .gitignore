@@ -1,3 +1,5 @@
 node_modules
+result
 dist
 custom-elements.json
+src/lib/wasm.ts

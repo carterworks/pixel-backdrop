@@ -75,6 +75,8 @@ wax.start(document.querySelector("emulated-canvas"));
 - `<emulated-canvas>` is a canvas stand-in. Draw on it with `getContext("2d")`. It shows the bitmap as magnified cells through a palette, noise and LCD ghosting.
 - `<pixel-backdrop>` fixes an `<emulated-canvas>` behind the page, runs a toy on it, passes it the pointer and dissolves between toys.
 
+A page with a Content Security Policy has to allow `'wasm-unsafe-eval'` in `script-src`.
+
 Every attribute and property is listed above each class: [`<emulated-canvas>`](src/emulated-canvas/element.ts), [`<pixel-backdrop>`](src/pixel-backdrop/element.ts).
 
 ## Toys
@@ -91,10 +93,15 @@ A toy that draws in white can name `colors`, hex from its faintest shade to its 
 
 ## Develop
 
+The toys and the LCD are written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly, under a thin TypeScript host. [Nix](https://nixos.org) has the pinned toolchain:
+
 ```sh
+nix develop
 pnpm install
 pnpm verify
 ```
+
+`nix build` builds the package on its own.
 
 ## License
 

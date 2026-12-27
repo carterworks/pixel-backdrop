@@ -1,7 +1,5 @@
-import { clamp } from "../lib/clamp.ts";
+import { Core } from "../lib/core.ts";
 import { listen, visibleCells, type Toy } from "./toy.ts";
-
-const CLIP = 0.01;
 
 export function imageToy(source: ImageBitmap): Toy {
   return {
@@ -26,57 +24,13 @@ export function imageToy(source: ImageBitmap): Toy {
         context.imageSmoothingQuality = "high";
         context.drawImage(source, x, y, width, height);
         if (width === 0 || height === 0) return;
-        const image = context.getImageData(x, y, width, height);
-        clarify(image);
-        context.putImageData(image, x, y);
+        const core = new Core();
+        const bitmap = core.hold(context.getImageData(x, y, width, height));
+        core.run.pb_clarify(width, ...bitmap.slice);
+        context.putImageData(bitmap.image, x, y);
       };
       draw();
       return listen(canvas, { resize: draw });
     },
   };
-}
-
-// A photo's tones crowd the middle, which a palette of few levels would round to one or two.
-function clarify({ data, width, height }: ImageData) {
-  const source = data.slice();
-  const at = (x: number, y: number) =>
-    (clamp(y, 0, height - 1) * width + clamp(x, 0, width - 1)) * 4;
-  const counts = new Uint32Array(256);
-  let opaque = 0;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const i = (y * width + x) * 4;
-      for (let channel = 0; channel < 3; channel += 1) {
-        let sum = 0;
-        for (let dy = -1; dy <= 1; dy += 1) {
-          for (let dx = -1; dx <= 1; dx += 1) {
-            sum += source[at(x + dx, y + dy) + channel];
-          }
-        }
-        data[i + channel] = 2 * source[i + channel] - sum / 9;
-      }
-      if (data[i + 3] === 0) continue;
-      opaque += 1;
-      counts[
-        Math.round(
-          data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722,
-        )
-      ] += 1;
-    }
-  }
-  const lumaAt = (share: number) => {
-    let seen = 0;
-    for (let level = 0; level < 255; level += 1) {
-      seen += counts[level];
-      if (seen > share * opaque) return level;
-    }
-    return 255;
-  };
-  const low = lumaAt(CLIP);
-  const gain = 255 / Math.max(1, lumaAt(1 - CLIP) - low);
-  for (let i = 0; i < data.length; i += 4) {
-    for (let channel = 0; channel < 3; channel += 1) {
-      data[i + channel] = (data[i + channel] - low) * gain;
-    }
-  }
 }

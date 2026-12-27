@@ -1,502 +1,56 @@
-import { multiplyOverlay, type Rgb } from "../lib/rgb.ts";
-import { colourRgb } from "./colour.ts";
+import { Bitmap, type Core } from "../lib/core.ts";
 
-export const SHAPES = [
-  "square",
-  "circle",
-  "ring",
-  "diamond",
-  "hex",
-  "triangle",
-  "dash",
-  "slash",
-  "cross",
-  "subpixel",
-] as const;
+type Drawn = { context: CanvasRenderingContext2D; bitmap: Bitmap };
 
-export type PixelShape = (typeof SHAPES)[number];
+const put = ({ context, bitmap }: Drawn) => context.putImageData(bitmap.image, 0, 0);
 
-export type Geometry = {
-  scale: number;
-  gap: number;
-  shape: PixelShape;
-  shadow: { opacity: number; x: number; y: number; unlit?: string };
+const drop = ({ context, bitmap }: Drawn) => {
+  context.canvas.remove();
+  bitmap.free();
 };
-
-// The host isolates so the echo, lifted over the gap overlay, never rises above the page.
-function echoStyle({ opacity, x, y }: Geometry["shadow"]) {
-  if (opacity === 0) return "";
-  return `
-    :host {
-      isolation: isolate;
-    }
-    .echo {
-      inset: 0 auto auto 0;
-      pointer-events: none;
-      position: absolute;
-      translate: ${x}px ${y}px;
-      z-index: 1;
-    }
-  `;
-}
-
-const INK = "var(--emulated-canvas-gap-color, Canvas)";
-const MATRIX = "#000";
-const CELL = "var(--scale)";
-const STRIDE = "var(--stride)";
-
-// Edges fade over one CSS pixel, as a hard stop aliases.
-const band = (angle: string, half: string, inside: string, outside: string) =>
-  `linear-gradient(${angle}, ${outside} calc(50% - ${half} - 0.5px), ${inside} calc(50% - ${half} + 0.5px) calc(50% + ${half} - 0.5px), ${outside} calc(50% + ${half} + 0.5px))`;
-
-const disc = (x: string, radius: string) =>
-  `radial-gradient(circle at ${x} 50%, #000 calc(${radius} - 0.5px), transparent calc(${radius} + 0.5px))`;
-
-const corner = (from: number, x: string, y: string) =>
-  `conic-gradient(from ${from}deg at calc(50% ${x}) calc(50% ${y}), ${INK} 0 90deg, transparent 0)`;
-
-// Shapes are static overlays, not masks on the display: the compositor re-applies a mask to content that changes every frame.
-function cutOut(shape: PixelShape, gap: number, lead: number): string[] {
-  const stripes = (direction: string, ink = INK) =>
-    `repeating-linear-gradient(${direction}, ${ink} 0 ${lead}px, transparent 0 calc(${lead}px + ${CELL}), ${ink} 0 ${STRIDE})`;
-  const gaps = gap > 0 ? [stripes("to right"), stripes("to bottom")] : [];
-  // An odd gap leaves the cell half a pixel off the tile's centre.
-  const offset = lead - gap / 2;
-  const tile = (image: string, at = `${offset}px ${offset}px`) =>
-    `${image} ${at} / ${STRIDE} ${STRIDE}`;
-  const paint = (...layers: string[]) => [
-    `background: ${layers.join(", ") || "none"};`,
-  ];
-  const opaque = (angle: string, half: string, at?: string) =>
-    tile(band(angle, half, "#000", "transparent"), at);
-  const outside = (angle: string, half: string) =>
-    tile(band(angle, half, "transparent", INK));
-  const thin = `max(1px, ${CELL} * 0.22)`;
-  switch (shape) {
-    case "square":
-      return paint(...gaps);
-    case "subpixel": {
-      const between = Math.max(1, Math.round(gap / 2));
-      const third = `calc(${STRIDE} / 3)`;
-      const columns = `repeating-linear-gradient(to right, ${MATRIX} 0 ${Math.floor(between / 2)}px, transparent 0 calc(${third} - ${Math.ceil(between / 2)}px), ${MATRIX} 0 ${third})`;
-      return paint(...(gap > 0 ? [columns, stripes("to bottom", MATRIX)] : []));
-    }
-    case "circle":
-      return paint(
-        tile(
-          `radial-gradient(circle calc(${CELL} / 2), transparent calc(100% - 0.5px), ${INK} calc(100% + 0.5px))`,
-        ),
-      );
-    case "ring": {
-      const outer = `calc(${CELL} / 2)`;
-      const inner = `calc(${CELL} / 2 - max(1px, ${CELL} * 0.2))`;
-      return paint(
-        tile(
-          `radial-gradient(circle, ${INK} calc(${inner} - 0.5px), transparent calc(${inner} + 0.5px) calc(${outer} - 0.5px), ${INK} calc(${outer} + 0.5px))`,
-        ),
-      );
-    }
-    case "diamond": {
-      const half = `calc(${CELL} * 0.4384)`;
-      return paint(outside("45deg", half), outside("135deg", half));
-    }
-    case "slash":
-      return paint(
-        outside("135deg", `calc(${thin} / 2)`),
-        outside("45deg", `calc(${CELL} * 0.7071)`),
-      );
-    case "cross": {
-      const arm = `calc(${thin} / 2)`;
-      return paint(
-        ...gaps,
-        tile(corner(0, `+ ${arm}`, `- ${arm}`)),
-        tile(corner(90, `+ ${arm}`, `+ ${arm}`)),
-        tile(corner(180, `- ${arm}`, `+ ${arm}`)),
-        tile(corner(270, `- ${arm}`, `- ${arm}`)),
-      );
-    }
-    case "dash": {
-      const radius = `calc(${CELL} * 0.2)`;
-      const reach = `calc(${CELL} * 0.3)`;
-      return [
-        `background: ${INK};
-        mask:
-          linear-gradient(#000 0 0) subtract,
-          ${tile(disc(`calc(50% + ${reach})`, radius))} add,
-          ${tile(disc(`calc(50% - ${reach})`, radius))} add,
-          ${opaque("90deg", reach)} intersect,
-          ${opaque("0deg", radius)};`,
-      ];
-    }
-    case "hex": {
-      const apothem = `calc(${CELL} * 0.51)`;
-      const rows = (odd: boolean) => {
-        const at = odd
-          ? `calc(${offset}px + ${STRIDE} / 2) calc(${offset}px + ${STRIDE})`
-          : undefined;
-        return `background: ${INK};
-        mask:
-          linear-gradient(#000 0 50%, transparent 0) 0 ${odd ? STRIDE : 0} / ${STRIDE} calc(2 * ${STRIDE}) subtract,
-          ${opaque("150deg", apothem, at)} intersect,
-          ${opaque("30deg", apothem, at)} intersect,
-          ${opaque("90deg", apothem, at)};`;
-      };
-      return [rows(true), rows(false)];
-    }
-    case "triangle": {
-      if (gap === 0) return paint();
-      const at = (centre: number, side: number, fade: number) =>
-        `calc((${STRIDE} * ${centre} + ${side * 0.75 * gap}px) * 0.7071 + ${fade}px)`;
-      const line = (centre: number) =>
-        `transparent ${at(centre, -1, -0.5)}, ${INK} ${at(centre, -1, 0.5)} ${at(centre, 1, -0.5)}, transparent ${at(centre, 1, 0.5)}`;
-      const lattice = (angle: string) =>
-        `linear-gradient(${angle}, ${line(0.5)}, ${line(2.5)}) ${offset}px ${offset}px / calc(2 * ${STRIDE}) calc(2 * ${STRIDE})`;
-      return paint(...gaps.slice(1), lattice("45deg"), lattice("135deg"));
-    }
-  }
-}
-
-type Shifted = {
-  name: string;
-  columns: number;
-  span?: number;
-  offset: number;
-  source: (column: number, row: number) => number;
-  shines?: boolean;
-  covers?: boolean;
-  mask?: string;
-};
-
-// Shapes whose cells do not line up with the display's pixels draw on canvases of their own.
-const SHIFTED: Partial<Record<PixelShape, (columns: number) => Shifted[]>> = {
-  hex: (columns) => [
-    {
-      name: "odd",
-      columns,
-      offset: 0.5,
-      source: (column, row) => (row % 2 === 1 ? column : -1),
-    },
-  ],
-  triangle: (columns) => [
-    {
-      name: "up",
-      columns: columns + 1,
-      offset: -0.5,
-      source: (column, row) => column - ((column + row) % 2),
-      covers: true,
-    },
-    {
-      name: "down",
-      columns: columns + 1,
-      offset: -0.5,
-      source: (column, row) => column - ((column + row + 1) % 2),
-      mask: downTriangles(),
-    },
-  ],
-  subpixel: (columns) => [
-    {
-      name: "rgb",
-      columns: columns * 3,
-      span: 1 / 3,
-      offset: 0,
-      source: (column) => Math.floor(column / 3),
-      shines: true,
-      covers: true,
-    },
-  ],
-};
-
-function downTriangles() {
-  const wedge = `conic-gradient(from -45deg, #000 0 90deg, transparent 0)`;
-  const size = `calc(2 * ${STRIDE}) calc(2 * ${STRIDE})`;
-  return `${wedge} ${STRIDE} 0 / ${size}, ${wedge} calc(2 * ${STRIDE}) ${STRIDE} / ${size}`;
-}
-
-const glows = (shape: PixelShape) =>
-  SHIFTED[shape]?.(0).some(({ shines }) => shines) ?? false;
-
-// The glow is plain paint, not a blur filter with an additive blend, which software rendering re-does on every present.
-const GLOW = 0.8;
-
-const GLOW_STYLE = `
-    :host {
-      isolation: isolate;
-    }
-    .glow {
-      image-rendering: auto;
-      inset: 0 auto auto 0;
-      pointer-events: none;
-      position: absolute;
-      z-index: 1;
-    }`;
-
-type Glowing = {
-  context: CanvasRenderingContext2D;
-  image: ImageData;
-  light: Float32Array;
-  across: Float32Array;
-};
-
-// Paint can only cover, never add, so stripes are lit brighter to make up for the glow laid over them.
-function shine(
-  pixels: Uint8ClampedArray,
-  columns: number,
-  rows: number,
-  { image, light, across }: Glowing,
-  stripes: Uint8ClampedArray,
-) {
-  for (let at = 0, i = 0; at < light.length; at += 3, i += 4) {
-    const alpha = pixels[i + 3] / 255;
-    light[at] = pixels[i] * alpha;
-    light[at + 1] = pixels[i + 1] * alpha;
-    light[at + 2] = pixels[i + 2] * alpha;
-  }
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const at = (row * columns + column) * 3;
-      const left = column > 0 ? at - 3 : at;
-      const right = column < columns - 1 ? at + 3 : at;
-      for (let c = 0; c < 3; c += 1) {
-        across[at + c] =
-          (light[left + c] + 6 * light[at + c] + light[right + c]) / 8;
-      }
-    }
-  }
-  const glow = image.data;
-  const line = columns * 3;
-  for (let row = 0, pixel = 0; row < rows; row += 1) {
-    const up = row > 0 ? -line : 0;
-    const down = row < rows - 1 ? line : 0;
-    for (let column = 0; column < columns; column += 1, pixel += 1) {
-      const at = pixel * 3;
-      const i = pixel * 4;
-      let peak = 0;
-      for (let c = 0; c < 3; c += 1) {
-        const blurred =
-          (across[at + up + c] + 6 * across[at + c] + across[at + down + c]) /
-          8;
-        light[at + c] = GLOW * blurred;
-        peak = Math.max(peak, light[at + c]);
-      }
-      const cover = Math.round(peak);
-      const shown = cover / 255;
-      for (let c = 0; c < 3; c += 1) {
-        glow[i + c] = cover === 0 ? 0 : Math.min(255, light[at + c] / shown);
-      }
-      glow[i + 3] = cover;
-      for (let k = 0; k < 3; k += 1) {
-        const stripe = (pixel * 3 + k) * 4;
-        for (let c = 0; c < 3; c += 1) {
-          const sum = Math.min(
-            255,
-            light[at + c] + (c === k ? pixels[i + c] : 0),
-          );
-          stripes[stripe + c] = (sum - shown * glow[i + c]) / (1 - shown);
-        }
-        stripes[stripe + 3] = pixels[i + 3];
-      }
-    }
-  }
-}
-
-const covered = (shape: PixelShape) =>
-  SHIFTED[shape]?.(0).some(({ covers }) => covers) ?? false;
-
-function shiftedStyle({ name, columns, span = 1, offset, mask }: Shifted) {
-  return `
-    .${name} {
-      inline-size: calc(${columns * span} * var(--stride));
-      inset: 0 auto auto 0;
-      ${mask ? `mask: ${mask};` : ""}
-      pointer-events: none;
-      position: absolute;
-      ${offset === 0 ? "" : `translate: calc(var(--stride) / ${1 / offset});`}
-    }`;
-}
-
-// The backing store stays bitmap-sized and CSS enlarges it, so a frame costs one tiny copy.
-// Pixel edges sit half a gap back, inside the gaps, or a fractional devicePixelRatio shows slivers of the neighbouring cell.
-// The canvas is inline so its negative margins cannot collapse through a block host.
-function displayStyle(
-  columns: number,
-  rows: number,
-  { scale, gap, shape, shadow }: Geometry,
-) {
-  const lead = Math.floor(gap / 2);
-  const overhang = `${-lead}px ${lead - gap}px ${lead - gap}px ${-lead}px`;
-
-  return `
-    :host {
-      --scale: var(--emulated-canvas-scale, ${scale}px);
-      --stride: calc(var(--scale) + ${gap}px);
-      display: inline-block;
-      line-height: 0;
-      overflow: clip;
-      position: relative;
-    }
-    canvas {
-      image-rendering: pixelated;
-      inline-size: calc(${columns} * var(--stride));
-      block-size: calc(${rows} * var(--stride));
-      margin: ${overhang};
-      vertical-align: top;
-    }
-    ${cutOut(shape, gap, lead)
-      .map(
-        (paint, at) => `
-    :host::${at === 0 ? "after" : "before"} {
-      ${paint}
-      content: "";
-      inset: ${overhang};
-      pointer-events: none;
-      position: absolute;
-    }`,
-      )
-      .join("")}
-    ${(SHIFTED[shape]?.(columns) ?? []).map(shiftedStyle).join("")}
-    ${covered(shape) ? "canvas:not([class]) { visibility: hidden; }" : ""}
-    ${glows(shape) ? GLOW_STYLE : ""}
-    ${echoStyle(shadow)}`;
-}
 
 export class Presenter {
+  readonly #core: Core;
+  readonly #panel: bigint;
   readonly #columns: number;
   readonly #rows: number;
-  readonly #style: HTMLStyleElement;
-  readonly #display: HTMLCanvasElement;
+  readonly #style = document.createElement("style");
+  readonly #display = document.createElement("canvas");
   #context?: CanvasRenderingContext2D;
-  #echo?: {
-    context: CanvasRenderingContext2D;
-    shadow: ImageData;
-    words: Uint32Array;
-  };
-  #opacity = 0;
-  #unlitColour?: string;
-  #unlit: Rgb = WHITE;
-  #shown?: ImageData;
-  #shownWords?: Uint32Array;
-  #shiftedShape?: PixelShape;
-  #glow?: Glowing;
+  #shown?: Bitmap;
+  #readback?: Bitmap;
   #covered = false;
-  #shifted: {
-    context: CanvasRenderingContext2D;
-    image: ImageData;
-    words: Uint32Array;
-    from: Int32Array;
-    shines: boolean;
-  }[] = [];
-  readonly #factor: Rgb = [1, 1, 1];
-  readonly #paint: Rgb = [0, 0, 0];
+  #shape?: string;
+  #layers: Drawn[] = [];
+  #glow?: Drawn;
+  #echo?: Drawn;
+  #shadow = "";
 
-  constructor(root: ShadowRoot, columns: number, rows: number) {
+  constructor(core: Core, panel: bigint, root: ShadowRoot, columns: number, rows: number) {
+    this.#core = core;
+    this.#panel = panel;
     this.#columns = columns;
     this.#rows = rows;
-    this.#display = document.createElement("canvas");
     this.#display.width = columns;
     this.#display.height = rows;
-    this.#style = document.createElement("style");
     root.append(this.#style, this.#display);
   }
 
   get needsPixels() {
-    return this.#echo !== undefined || this.#shifted.length > 0;
+    return this.#echo !== undefined || this.#layers.length > 0;
   }
 
-  configure(geometry: Geometry) {
-    this.#showEcho(
-      geometry.shape === "subpixel"
-        ? { ...geometry.shadow, opacity: 0 }
-        : geometry.shadow,
+  configure(attributes: Record<string, string | null>) {
+    const [style, shadow, glow, covered, ...layers] = this.#core.answers(
+      (...wire) => this.#core.run.pb_panel_configure(this.#panel, ...wire),
+      attributes,
     );
-    this.#shift(geometry.shape);
-    this.#showGlow(glows(geometry.shape));
-    this.#style.textContent = displayStyle(this.#columns, this.#rows, geometry);
+    this.#cover(layers, glow, covered !== "");
+    this.#showEcho(shadow);
+    this.#style.textContent = style;
   }
 
-  #shift(shape: PixelShape) {
-    if (shape === this.#shiftedShape) return;
-    this.#shiftedShape = shape;
-    this.#covered = covered(shape);
-    for (const { context } of this.#shifted) context.canvas.remove();
-    let last: Element = this.#display;
-    this.#shifted = (SHIFTED[shape]?.(this.#columns) ?? []).flatMap(
-      (shifted) => {
-        const canvas = document.createElement("canvas");
-        canvas.className = shifted.name;
-        canvas.width = shifted.columns;
-        canvas.height = this.#rows;
-        const context = canvas.getContext("2d");
-        if (context === null) return [];
-        last.after(canvas);
-        last = canvas;
-        const image = new ImageData(shifted.columns, this.#rows);
-        const from = new Int32Array(shifted.columns * this.#rows);
-        for (let row = 0, at = 0; row < this.#rows; row += 1) {
-          for (let column = 0; column < shifted.columns; column += 1, at += 1) {
-            const source = shifted.source(column, row);
-            from[at] =
-              source >= 0 && source < this.#columns
-                ? row * this.#columns + source
-                : -1;
-          }
-        }
-        return [
-          {
-            context,
-            image,
-            words: new Uint32Array(image.data.buffer),
-            from,
-            shines: shifted.shines ?? false,
-          },
-        ];
-      },
-    );
-    this.#showShifted();
-  }
-
-  #showGlow(on: boolean) {
-    if (on === (this.#glow !== undefined)) return;
-    this.#glow?.context.canvas.remove();
-    this.#glow = undefined;
-    if (!on) return;
-    const canvas = document.createElement("canvas");
-    canvas.className = "glow";
-    canvas.width = this.#columns;
-    canvas.height = this.#rows;
-    const context = canvas.getContext("2d");
-    if (context === null) return;
-    (this.#shifted.at(-1)?.context.canvas ?? this.#display).after(canvas);
-    const length = this.#columns * this.#rows * 3;
-    this.#glow = {
-      context,
-      image: new ImageData(this.#columns, this.#rows),
-      light: new Float32Array(length),
-      across: new Float32Array(length),
-    };
-    this.#showShifted();
-  }
-
-  #showShifted() {
-    const words = this.#shownWords;
-    const shown = this.#shown;
-    if (shown === undefined || words === undefined) return;
-    const glow = this.#glow;
-    for (const shifted of this.#shifted) {
-      const { from } = shifted;
-      if (shifted.shines) {
-        if (glow === undefined) continue;
-        shine(shown.data, this.#columns, this.#rows, glow, shifted.image.data);
-        glow.context.putImageData(glow.image, 0, 0);
-      } else {
-        for (let at = 0; at < from.length; at += 1) {
-          shifted.words[at] = from[at] < 0 ? 0 : words[from[at]];
-        }
-      }
-      shifted.context.putImageData(shifted.image, 0, 0);
-    }
-  }
-
-  show(frame: ImageData | OffscreenCanvas) {
+  show(frame: Bitmap | OffscreenCanvas) {
     let context = this.#context;
     if (context === undefined) {
       const created = this.#display.getContext("2d");
@@ -505,13 +59,10 @@ export class Presenter {
       created.globalCompositeOperation = "copy";
       context = this.#context = created;
     }
-    if (frame instanceof ImageData) {
-      if (!this.#covered) context.putImageData(frame, 0, 0);
+    if (frame instanceof Bitmap) {
+      if (!this.#covered) context.putImageData(frame.image, 0, 0);
       this.#shown = frame;
-      if (this.#shownWords?.buffer !== frame.data.buffer) {
-        this.#shownWords = new Uint32Array(frame.data.buffer);
-      }
-      this.#showShifted();
+      this.#paintLayers();
     } else {
       if (!this.#covered) context.drawImage(frame, 0, 0);
       this.#shown = undefined;
@@ -520,82 +71,82 @@ export class Presenter {
     return true;
   }
 
-  #showEcho({ opacity, unlit }: Geometry["shadow"]) {
-    if (opacity === 0) {
-      this.#echo?.context.canvas.remove();
+  #add(name: string, after: Element, columns = this.#columns): Drawn | undefined {
+    const canvas = document.createElement("canvas");
+    canvas.className = name;
+    canvas.width = columns;
+    canvas.height = this.#rows;
+    const context = canvas.getContext("2d");
+    if (context === null) return undefined;
+    after.after(canvas);
+    return { context, bitmap: new Bitmap(this.#core, columns, this.#rows) };
+  }
+
+  #cover(layers: string[], glow: string, covered: boolean) {
+    const shape = layers.join();
+    if (shape === this.#shape) return;
+    this.#shape = shape;
+    this.#covered = covered;
+    this.#layers.forEach(drop);
+    this.#layers = [];
+    if (this.#glow) drop(this.#glow);
+    let last: Element = this.#display;
+    for (let at = 0; at < layers.length; at += 2) {
+      const layer = this.#add(layers[at], last, Number(layers[at + 1]));
+      if (layer === undefined) continue;
+      this.#layers.push(layer);
+      last = layer.context.canvas;
+    }
+    this.#glow = glow === "" ? undefined : this.#add(glow, last);
+    this.#paintLayers();
+  }
+
+  #paintLayers() {
+    if (this.#shown === undefined) return;
+    const { slice } = this.#shown;
+    const glow = this.#glow;
+    this.#layers.forEach((layer, at) => {
+      if (glow === undefined) {
+        this.#core.run.pb_panel_layer(this.#panel, at, ...slice, ...layer.bitmap.slice);
+      } else {
+        this.#core.run.pb_panel_shine(this.#panel, ...slice, ...glow.bitmap.slice, ...layer.bitmap.slice);
+        put(glow);
+      }
+      put(layer);
+    });
+  }
+
+  #showEcho(shadow: string) {
+    if (shadow === this.#shadow) return;
+    this.#shadow = shadow;
+    if (shadow === "") {
+      if (this.#echo) drop(this.#echo);
       this.#echo = undefined;
       return;
     }
-    const created = this.#echo === undefined;
-    const recast =
-      created || opacity / 100 !== this.#opacity || unlit !== this.#unlitColour;
-    this.#echo ??= this.#createEcho();
-    if (created) this.#readShownBitmap();
-    if (!recast) return;
-    this.#opacity = opacity / 100;
-    this.#unlitColour = unlit;
-    this.#unlit = unlit === undefined ? WHITE : colourRgb(unlit);
+    this.#echo ??= this.#add("echo", this.#display.parentNode!.lastElementChild!);
+    this.#readDisplay();
     this.#cast();
   }
 
-  #readShownBitmap() {
-    const context = this.#context;
-    if (this.#echo === undefined || context === undefined) return;
-    if (this.#shown !== undefined) return;
-    const shown = context.getImageData(0, 0, this.#columns, this.#rows);
-    this.#shown = shown;
-    this.#shownWords = new Uint32Array(shown.data.buffer);
+  // A plain frame is shown without its pixels, which a new shadow needs.
+  #readDisplay() {
+    if (this.#shown !== undefined || this.#context === undefined) return;
+    const { width, height } = this.#display;
+    this.#readback = this.#core.hold(
+      this.#context.getImageData(0, 0, width, height),
+      this.#readback,
+    );
+    this.#shown = this.#readback;
   }
 
-  #createEcho() {
-    const echo = document.createElement("canvas");
-    echo.className = "echo";
-    echo.width = this.#columns;
-    echo.height = this.#rows;
-    const context = echo.getContext("2d");
-    if (context === null) return undefined;
-    this.#display.parentNode?.append(echo);
-    const shadow = new ImageData(this.#columns, this.#rows);
-    return { context, shadow, words: new Uint32Array(shadow.data.buffer) };
-  }
-
-  // A multiply blend would re-blend the whole viewport on every present; `multiplyOverlay` paints the same result.
   #cast() {
-    const echo = this.#echo;
-    if (echo === undefined) return;
-    const frame = this.#shown;
-    const words = this.#shownWords;
-    if (frame === undefined || words === undefined) {
-      echo.context.clearRect(0, 0, this.#columns, this.#rows);
+    if (this.#echo === undefined) return;
+    if (this.#shown === undefined) {
+      this.#echo.context.clearRect(0, 0, this.#columns, this.#rows);
       return;
     }
-    const pixels = frame.data;
-    const shadow = echo.shadow.data;
-    const shadowWords = echo.words;
-    const unlit = this.#unlit;
-    const factor = this.#factor;
-    const paint = this.#paint;
-    for (let at = 0, i = 0; at < words.length; at += 1, i += 4) {
-      // Frames are mostly runs of one colour, so copying cuts the cast to a tenth.
-      if (at > 0 && words[at] === words[at - 1]) {
-        shadowWords[at] = shadowWords[at - 1];
-        continue;
-      }
-      const strength = (this.#opacity * pixels[i + 3]) / 255;
-      for (let c = 0; c < 3; c += 1) {
-        factor[c] = 1 - strength * darkening(pixels[i + c], unlit[c]);
-      }
-      const alpha = multiplyOverlay(unlit, factor, paint);
-      shadow[i] = paint[0];
-      shadow[i + 1] = paint[1];
-      shadow[i + 2] = paint[2];
-      shadow[i + 3] = alpha * 255;
-    }
-    echo.context.putImageData(echo.shadow, 0, 0);
+    this.#core.run.pb_panel_cast(this.#panel, ...this.#shown.slice, ...this.#echo.bitmap.slice);
+    put(this.#echo);
   }
 }
-
-const WHITE: Rgb = [255, 255, 255];
-
-const darkening = (value: number, unlit: number) =>
-  unlit === 0 ? 0 : Math.max(0, 1 - value / unlit);

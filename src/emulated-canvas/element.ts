@@ -1,17 +1,20 @@
-import {
-  makeNoise2D,
-  NOISE_OFFSET_X,
-  NOISE_OFFSET_Y,
-  NOISE_SEED,
-} from "../lib/backdrop-noise.ts";
-import { Pipeline } from "./pipeline.ts";
-import { type PixelShape, Presenter, SHAPES } from "./presenter.ts";
-import type { Pace, ShaderFrame } from "./shader.ts";
-import { ghost } from "./shaders/ghost.ts";
-import { noise } from "./shaders/noise.ts";
-import { palette } from "./shaders/palette.ts";
+import { type Bitmap, Core } from "../lib/core.ts";
+import { Presenter } from "./presenter.ts";
 
-export { SHAPES, type PixelShape } from "./presenter.ts";
+export const SHAPES = [
+  "square",
+  "circle",
+  "ring",
+  "diamond",
+  "hex",
+  "triangle",
+  "dash",
+  "slash",
+  "cross",
+  "subpixel",
+] as const;
+
+export type PixelShape = (typeof SHAPES)[number];
 
 function getInnerContext(
   canvas: OffscreenCanvas,
@@ -23,14 +26,16 @@ function getInnerContext(
   ).call(canvas, contextId, options);
 }
 
-const SHADERS = [noise, palette, ghost];
-
 const DEFAULT_WIDTH = 64;
 const DEFAULT_HEIGHT = 64;
-const DEFAULT_SCALE = 1;
-const DEFAULT_GAP = 0;
 
 const SIXTY_HZ_FRAME_MS = 1000 / 60;
+
+// What `pb_panel_due` finds to run, and how soon `pb_panel_run` needs the next present.
+const PASSES = 1;
+const DISSOLVING = 2;
+const IDLE = 1;
+const ACTIVE = 2;
 
 const ATTRIBUTES = [
   "data-scale",
@@ -41,6 +46,16 @@ const ATTRIBUTES = [
   "data-shadow-y",
   "data-palette-base",
   "data-palette-ink",
+  "data-palette-stops",
+  "data-palette-levels",
+  "data-palette-dither",
+  "data-palette-invert",
+  "data-noise",
+  "data-noise-scale",
+  "data-noise-speed",
+  "data-ghost",
+  "data-ghost-rise",
+  "data-ghost-fall",
   "data-manual",
 ];
 
@@ -72,37 +87,24 @@ const ATTRIBUTES = [
  * @cssprop [--emulated-canvas-gap-color=Canvas] - Paints the gaps and the rest of each cell outside its shape.
  */
 export class EmulatedCanvas extends HTMLElement {
-  static readonly observedAttributes = [
-    ...new Set([
-      ...ATTRIBUTES,
-      ...SHADERS.flatMap((shader) => shader.attributes),
-    ]),
-  ];
+  static readonly observedAttributes = ATTRIBUTES;
 
   #innerCanvas?: OffscreenCanvas;
+  readonly #core = new Core();
+  #panel?: bigint;
   #presenter?: Presenter;
   #readback?: OffscreenCanvasRenderingContext2D | null;
   #watched?: OffscreenCanvasRenderingContext2D;
-  #source?: ImageData;
-  #output?: ImageData;
+  #source?: Bitmap;
+  #output?: Bitmap;
   #drawn = false;
   #presentQueued = false;
   #presentedFrameAt = -Infinity;
   #drewAt = -Infinity;
-  #pipeline = new Pipeline(SHADERS, this.dataset);
-  #frame: ShaderFrame = {
-    width: 0,
-    height: 0,
-    elapsedMs: 0,
-  };
   #presentedAt?: number;
   #nextFrame?: number;
   #idleTimer?: number;
   #shownImage = false;
-  #dissolveFrom?: Uint8ClampedArray;
-  #dissolveStart?: number;
-  #threshold = new Float32Array(0);
-  #dissolving = false;
 
   connectedCallback() {
     this.#initialize();
@@ -111,10 +113,7 @@ export class EmulatedCanvas extends HTMLElement {
 
   attributeChangedCallback(name: string) {
     if (name === "data-manual") this.#cancelNext();
-    else {
-      this.#configure();
-      this.#pipeline.configure();
-    }
+    else this.#configure();
     this.#requestPresent();
   }
 
@@ -146,28 +145,20 @@ export class EmulatedCanvas extends HTMLElement {
   }
 
   present() {
-    return this.#blit() !== "still";
+    return this.#blit() !== undefined;
   }
 
   transition() {
-    if (this.#presentedAt === undefined) return;
-    const shown = this.#shownImage
-      ? this.#output?.data
-      : this.#read(this.#bitmap())?.data;
+    if (this.#panel === undefined || this.#presentedAt === undefined) return;
+    const shown = this.#shownImage ? this.#output : this.#read();
     if (shown === undefined) return;
-    if (this.#dissolveFrom?.length !== shown.length) {
-      this.#dissolveFrom = new Uint8ClampedArray(shown.length);
-      this.#threshold = dissolveThreshold(this.width, this.height);
-    }
-    this.#dissolveFrom.set(shown);
-    this.#dissolveStart = undefined;
-    this.#dissolving = true;
+    this.#core.run.pb_panel_hold(this.#panel, shown.width, ...shown.slice);
+    if (shown !== this.#output) shown.free();
     this.#requestPresent();
   }
 
   reset() {
-    this.#pipeline.reset();
-    this.#dissolving = false;
+    if (this.#panel !== undefined) this.#core.run.pb_panel_reset(this.#panel);
   }
 
   #bitmap() {
@@ -204,10 +195,7 @@ export class EmulatedCanvas extends HTMLElement {
       image.width === this.width &&
       image.height === this.height;
     // The passes get these pixels directly, sparing a read-back.
-    if (whole) {
-      this.#source = this.#fit(this.#source, image);
-      this.#source.data.set(image.data);
-    }
+    if (whole) this.#source = this.#core.hold(image, this.#source);
     this.#drawn = !whole;
     this.#drewAt = performance.now();
     this.#requestPresent();
@@ -241,11 +229,11 @@ export class EmulatedCanvas extends HTMLElement {
     );
   }
 
-  #follow(pace: Pace) {
+  #follow(pace: number | undefined) {
     this.#cancelNext();
-    if (pace === "active") {
+    if (pace === ACTIVE) {
       this.#nextFrame = requestAnimationFrame(this.#next);
-    } else if (pace === "idle") {
+    } else if (pace === IDLE) {
       this.#idleTimer = window.setTimeout(this.#next, IDLE_FRAME_MS);
     }
   }
@@ -265,7 +253,10 @@ export class EmulatedCanvas extends HTMLElement {
   #initialize() {
     if (this.#presenter !== undefined) return;
     const { width, height } = this.#bitmap();
+    const panel = (this.#panel = this.#core.run.pb_panel_new(width, height));
     this.#presenter = new Presenter(
+      this.#core,
+      panel,
       this.attachShadow({ mode: "closed" }),
       width,
       height,
@@ -274,111 +265,52 @@ export class EmulatedCanvas extends HTMLElement {
   }
 
   #configure() {
-    const presenter = this.#presenter;
-    if (presenter === undefined) return;
-    const { paletteBase, paletteInk } = this.dataset;
-    const palette = paletteBase !== undefined && paletteInk !== undefined;
-    presenter.configure({
-      scale: this.#integer("scale", DEFAULT_SCALE, 1),
-      gap: this.#integer("gap", DEFAULT_GAP, 0),
-      shape: SHAPES.includes(this.dataset.shape as PixelShape)
-        ? (this.dataset.shape as PixelShape)
-        : SHAPES[0],
-      shadow: {
-        opacity: Math.min(this.#integer("shadow", 0, 0), 100),
-        x: this.#integer("shadowX", 0, -Infinity),
-        y: this.#integer("shadowY", 0, -Infinity),
-        unlit: palette ? paletteBase : undefined,
-      },
-    });
+    this.#presenter?.configure(
+      Object.fromEntries(ATTRIBUTES.map((name) => [name, this.getAttribute(name)])),
+    );
   }
 
-  #integer(
-    name:
-      | "width"
-      | "height"
-      | "scale"
-      | "gap"
-      | "shadow"
-      | "shadowX"
-      | "shadowY",
-    fallback: number,
-    min: number,
-  ) {
+  #integer(name: "width" | "height", fallback: number, min: number) {
     const parsed = Number.parseInt(this.dataset[name] ?? "");
     return Number.isFinite(parsed) && parsed >= min ? parsed : fallback;
   }
 
-  #blit(): Pace {
+  #blit(): typeof IDLE | typeof ACTIVE | undefined {
     const presenter = this.#presenter;
-    if (presenter === undefined) return "still";
+    const panel = this.#panel;
+    if (presenter === undefined || panel === undefined) return undefined;
     const innerCanvas = this.#bitmap();
-
-    const frame = this.#frame;
     const now = performance.now();
-    frame.width = innerCanvas.width;
-    frame.height = innerCanvas.height;
-    frame.elapsedMs = now - (this.#presentedAt ?? now);
+    const elapsed = now - (this.#presentedAt ?? now);
     this.#presentedAt = now;
 
-    const active = this.#pipeline.active();
-    let image =
-      active || presenter.needsPixels ? this.#pixels(innerCanvas) : undefined;
-    const pace =
-      active && image !== undefined
-        ? this.#pipeline.apply(image.data, frame, now - this.#drewAt)
-        : "still";
+    const due = this.#core.run.pb_panel_due(panel);
+    const frame = due || presenter.needsPixels ? this.#pixels() : undefined;
+    let pace = 0;
+    if (frame !== undefined && due & PASSES) {
+      pace = this.#core.run.pb_panel_run(panel, frame.width, elapsed, now - this.#drewAt, ...frame.slice);
+    }
+    if (frame !== undefined && due & DISSOLVING) {
+      if (this.#core.run.pb_panel_dissolve(panel, now, ...frame.slice)) pace = ACTIVE;
+    }
 
-    const dissolving =
-      this.#dissolving &&
-      (image ??= this.#pixels(innerCanvas)) !== undefined &&
-      this.#dissolve(image.data, now);
-
-    this.#shownImage = image !== undefined;
-    if (!presenter.show(image ?? innerCanvas)) return "still";
-    return dissolving ? "active" : pace;
+    this.#shownImage = frame !== undefined;
+    if (!presenter.show(frame ?? innerCanvas)) return undefined;
+    return pace === ACTIVE || pace === IDLE ? pace : undefined;
   }
 
-  #dissolve(pixels: Uint8ClampedArray, now: number) {
-    const from = this.#dissolveFrom!;
-    this.#dissolveStart ??= now;
-    const progress = (now - this.#dissolveStart) / DISSOLVE_MS;
-    if (progress >= 1) {
-      this.#dissolving = false;
-      return false;
-    }
-    const threshold = this.#threshold;
-    for (let cell = 0, i = 0; cell < threshold.length; cell += 1, i += 4) {
-      if (threshold[cell] >= progress) {
-        pixels[i] = from[i];
-        pixels[i + 1] = from[i + 1];
-        pixels[i + 2] = from[i + 2];
-        pixels[i + 3] = from[i + 3];
-      }
-    }
-    return true;
-  }
-
-  #pixels(innerCanvas: OffscreenCanvas) {
+  #pixels() {
     if (this.#drawn || this.#source === undefined) {
       this.#drawn = false;
-      this.#source = this.#read(innerCanvas);
+      this.#source = this.#read(this.#source);
     }
     const source = this.#source;
-    if (source === undefined) return undefined;
-    const output = (this.#output = this.#fit(this.#output, source));
-    output.data.set(source.data);
-    return output;
-  }
-
-  #fit(image: ImageData | undefined, like: ImageData) {
-    return image?.width === like.width && image.height === like.height
-      ? image
-      : new ImageData(like.width, like.height);
+    return source && (this.#output = this.#core.hold(source.image, this.#output));
   }
 
   // Read back through a CPU canvas: the context may not be 2D, and reading a GPU-backed one could force it off the GPU.
-  #read(source: OffscreenCanvas) {
+  #read(into?: Bitmap) {
+    const source = this.#bitmap();
     if (this.#readback === undefined) {
       this.#readback = new OffscreenCanvas(
         source.width,
@@ -391,36 +323,8 @@ export class EmulatedCanvas extends HTMLElement {
     const readback = this.#readback;
     if (readback === null) return undefined;
     readback.drawImage(source, 0, 0);
-    return readback.getImageData(0, 0, source.width, source.height);
+    return this.#core.hold(readback.getImageData(0, 0, source.width, source.height), into);
   }
-}
-
-const DISSOLVE_MS = 800;
-
-const DISSOLVE_BLOBS = 8;
-
-function dissolveThreshold(width: number, height: number) {
-  const noise = makeNoise2D(NOISE_SEED);
-  const threshold = new Float32Array(width * height);
-  const frequency = DISSOLVE_BLOBS / width;
-  let low = Infinity;
-  let high = -Infinity;
-  for (let y = 0, i = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1, i += 1) {
-      const value = noise(
-        x * frequency + NOISE_OFFSET_X,
-        y * frequency + NOISE_OFFSET_Y,
-      );
-      threshold[i] = value;
-      low = Math.min(low, threshold[i]);
-      high = Math.max(high, threshold[i]);
-    }
-  }
-  const span = Math.max(high - low, Number.EPSILON);
-  for (let i = 0; i < threshold.length; i += 1) {
-    threshold[i] = (threshold[i] - low) / span;
-  }
-  return threshold;
 }
 
 const IDLE_FRAME_MS = 1000 / 8;

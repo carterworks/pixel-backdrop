@@ -4,13 +4,13 @@ import {
   advance,
   DISPLAYS,
   emulatedCanvas,
+  mulberry32,
   play,
   screen,
   setUp,
   tearDown,
   work,
 } from "../test/harness.ts";
-import { mulberry32 } from "../lib/backdrop-noise.ts";
 import "./element.ts";
 
 beforeEach(() => {
