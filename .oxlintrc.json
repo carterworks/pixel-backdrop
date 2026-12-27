@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["dist"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "complexity": ["error", 26],
+    "max-depth": ["error", 5],
+    "max-lines": ["error", { "max": 600, "skipBlankLines": true }],
+    "no-warning-comments": "error",
+    "typescript/no-explicit-any": "error"
+  },
+  "overrides": [
+    {
+      "files": ["src/lib/**"],
+      "rules": {
+        "no-restricted-imports": ["error", { "patterns": ["../**"] }]
+      }
+    },
+    {
+      "files": ["src/emulated-canvas/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": ["**/backdrop-toys/**", "**/pixel-backdrop/**"] }
+        ]
+      }
+    },
+    {
+      "files": ["src/backdrop-toys/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          { "patterns": ["**/emulated-canvas/**", "**/pixel-backdrop/**"] }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "window",
+          "document",
+          "matchMedia",
+          "getComputedStyle",
+          "localStorage",
+          "innerWidth",
+          "innerHeight",
+          "devicePixelRatio"
+        ]
+      }
+    },
+    {
+      "files": ["src/backdrop-toys/toy.ts"],
+      "rules": { "no-restricted-globals": "off" }
+    },
+    {
+      "files": ["**/*.test.ts"],
+      "rules": {
+        "max-lines": ["error", 250],
+        "no-restricted-globals": "off"
+      }
+    }
+  ]
+}

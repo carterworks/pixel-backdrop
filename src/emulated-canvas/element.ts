@@ -7,11 +7,12 @@ import {
 import { Pipeline } from "./pipeline.ts";
 import { type PixelShape, Presenter, SHAPES } from "./presenter.ts";
 import type { Pace, ShaderFrame } from "./shader.ts";
-import { SHADERS } from "./shaders/index.ts";
+import { ghost } from "./shaders/ghost.ts";
+import { noise } from "./shaders/noise.ts";
+import { palette } from "./shaders/palette.ts";
 
 export { SHAPES, type PixelShape } from "./presenter.ts";
 
-/** `OffscreenCanvas.getContext` is overloaded, so calls with a union id need help. */
 function getInnerContext(
   canvas: OffscreenCanvas,
   contextId: OffscreenRenderingContextId,
@@ -22,6 +23,8 @@ function getInnerContext(
   ).call(canvas, contextId, options);
 }
 
+const SHADERS = [noise, palette, ghost];
+
 const DEFAULT_WIDTH = 64;
 const DEFAULT_HEIGHT = 64;
 const DEFAULT_SCALE = 1;
@@ -29,7 +32,6 @@ const DEFAULT_GAP = 0;
 
 const SIXTY_HZ_FRAME_MS = 1000 / 60;
 
-/** The attributes the element reads itself; the shadow reads the palette's base as its unlit colour. */
 const ATTRIBUTES = [
   "data-scale",
   "data-gap",
@@ -43,59 +45,6 @@ const ATTRIBUTES = [
 ];
 
 /**
- * A canvas stand-in that hides its display surface. Consumers draw into an
- * `OffscreenCanvas` through `getContext`, and a real `<canvas>` in a closed
- * shadow root is blitted from that bitmap.
- *
- * `data-width` and `data-height` size the inner (logical) canvas. The outer
- * canvas can magnify each logical pixel into a cell: `data-scale` sets the
- * cell size in CSS pixels (default 1), `data-gap` the space between cells
- * (default 0), and `data-shape` the cell form, inscribed in the cell:
- * `"square"` (default), `"circle"`, `"ring"`, `"diamond"`, `"hex"` (pointy
- * top, odd rows half a cell right), `"triangle"` (two cells wide, up and down
- * by turns, interlocking), `"dash"` (a horizontal capsule),
- * `"slash"` (bottom left to top right), `"cross"` or `"subpixel"` (an LCD's
- * red, green and blue stripes, each lighting its channel of the pixel, on a
- * black matrix, their light spread over it so they mix back into the
- * frame's colours, as a camera sees a lit panel). With the defaults the
- * outer canvas is a straight 1:1 mirror. A page can instead size cells from
- * CSS by setting `--emulated-canvas-scale` to a length on the element, which
- * then follows viewport changes without any script.
- *
- * Gaps and the rest of each cell outside its shape are painted over the
- * cells rather than cut out, in `--emulated-canvas-gap-color` (default
- * `Canvas`, the page's default background); set it to whatever shows behind
- * the element. A pixel shadow is cast from square cells whatever the shape.
- *
- * `data-shadow` (0–100, default 0) casts each pixel's shadow, like an LCD's
- * segments over their backplate: each pixel darkens what lies under it by how
- * much darker it is than unlit, at that opacity, offset by `data-shadow-x` and
- * `data-shadow-y` (whole CSS pixels, default 0). With a palette unlit is its
- * base, so only pixels darker than the base cast a shadow; without one it is
- * white. The shadow is cast from the frame's pixels on each present, so a
- * shadow over drawing other than a whole-bitmap `putImageData`, with no pass
- * on, reads the bitmap back.
- *
- * Effects are `SHADERS`, an ordered list of per-pixel passes (a drifting
- * noise, a two-colour palette and an LCD's ghosting), each documenting its own
- * live `data-*` knobs in `shaders/`. They run on the logical bitmap, never at
- * display resolution, so each costs the same however large the cells are
- * drawn.
- *
- * The canvas presents on its own, the way a plain `<canvas>` shows what is
- * drawn on it: drawing through the 2D context queues a present for when the
- * drawing code returns, so a frame drawn in an animation frame shows in that
- * same frame, and several calls cost one present. While a pass is still
- * changing the display, the canvas keeps presenting every animation frame, or
- * at about 8 fps for a pass that only drifts, then stops. `data-manual` opts
- * out: the owner calls `present()` itself.
- *
- * The context is the inner canvas's own, with only its pixel-writing methods
- * wrapped to note that the bitmap changed: nothing is proxied or replayed, so
- * drawing costs what it costs on any canvas. A `putImageData` of the whole
- * bitmap hands the passes those pixels, sparing them a read-back; any other
- * drawing is read back once, on the present after it.
- *
  * @summary A canvas stand-in that draws its bitmap as magnified cells through per-pixel passes.
  * @attr {number} [data-width=64] - The bitmap's width, in pixels.
  * @attr {number} [data-height=64] - The bitmap's height, in pixels.
@@ -134,14 +83,10 @@ export class EmulatedCanvas extends HTMLElement {
   #presenter?: Presenter;
   #readback?: OffscreenCanvasRenderingContext2D | null;
   #watched?: OffscreenCanvasRenderingContext2D;
-  /** The consumer's pixels as last drawn, kept for presents with nothing new drawn. */
   #source?: ImageData;
-  /** What the passes edit and the display shows. */
   #output?: ImageData;
-  /** Drawn on since the last present, so `#source` is out of date. */
   #drawn = false;
   #presentQueued = false;
-  /** When the animation frame of the last frame-driven present began; timer presents leave it. */
   #presentedFrameAt = -Infinity;
   #drewAt = -Infinity;
   #pipeline = new Pipeline(SHADERS, this.dataset);
@@ -153,12 +98,9 @@ export class EmulatedCanvas extends HTMLElement {
   #presentedAt?: number;
   #nextFrame?: number;
   #idleTimer?: number;
-  /** Whether the last present showed `#output`, rather than the bitmap as is. */
   #shownImage = false;
-  /** The frame a dissolve wipes away, while it runs. */
   #dissolveFrom?: Uint8ClampedArray;
   #dissolveStart?: number;
-  /** Per pixel, the dissolve progress (0–1) at which it shows the new frame. */
   #threshold = new Float32Array(0);
   #dissolving = false;
 
@@ -193,7 +135,6 @@ export class EmulatedCanvas extends HTMLElement {
     return context;
   }
 
-  /** The bitmap's real width, readable before the element is connected. */
   get width() {
     return this.#innerCanvas?.width ?? this.#integer("width", DEFAULT_WIDTH, 1);
   }
@@ -204,22 +145,10 @@ export class EmulatedCanvas extends HTMLElement {
     );
   }
 
-  /**
-   * Paints the current bitmap now; the owner of a `data-manual` canvas calls
-   * this. Returns whether the shaders are still changing the display, so an
-   * owner whose bitmap is static knows when it can stop presenting.
-   */
   present() {
     return this.#blit() !== "still";
   }
 
-  /**
-   * Freezes the frame on show and wipes the frames drawn after it in over it,
-   * blob by blob through a noise mask, so a change of scene dissolves rather
-   * than cuts. The frozen frame is what was shown, styled and mid-dissolve
-   * included, so nothing jumps. Before the first present there is nothing to
-   * freeze, and the next frame shows at once.
-   */
   transition() {
     if (this.#presentedAt === undefined) return;
     const shown = this.#shownImage
@@ -236,23 +165,16 @@ export class EmulatedCanvas extends HTMLElement {
     this.#requestPresent();
   }
 
-  /** Drops every pass's state and any dissolve, so the next present shows the bitmap as drawn. */
   reset() {
     this.#pipeline.reset();
     this.#dissolving = false;
   }
 
-  /** Created on demand: a consumer may ask for the context before connection. */
   #bitmap() {
     return (this.#innerCanvas ??= new OffscreenCanvas(this.width, this.height));
   }
 
-  /**
-   * Wraps the methods that write pixels as own properties of the context, so
-   * the context stays the native object, with its prototype, getters and
-   * setters intact. `arguments` keeps each call's arity, which `drawImage`
-   * and `putImageData` overload on.
-   */
+  // Wrapping only the writers as own properties keeps the native context: drawing costs what it costs on any canvas.
   #watch(context: OffscreenCanvasRenderingContext2D) {
     if (this.#watched === context) return;
     this.#watched = context;
@@ -281,6 +203,7 @@ export class EmulatedCanvas extends HTMLElement {
       args[2] === 0 &&
       image.width === this.width &&
       image.height === this.height;
+    // The passes get these pixels directly, sparing a read-back.
     if (whole) {
       this.#source = this.#fit(this.#source, image);
       this.#source.data.set(image.data);
@@ -290,7 +213,6 @@ export class EmulatedCanvas extends HTMLElement {
     this.#requestPresent();
   };
 
-  /** Presents once the code drawing now returns, however many calls it makes. */
   #requestPresent() {
     if (this.#presentQueued || !this.#presents()) return;
     this.#presentQueued = true;
@@ -306,16 +228,11 @@ export class EmulatedCanvas extends HTMLElement {
     });
   }
 
-  /**
-   * A frame-driven present ran in this animation frame, so another waits for
-   * the next. The frame timestamp is the start of the frame, so the frame is
-   * over once half a 60 Hz frame has passed, which a later present never beats.
-   */
   #presentedThisFrame() {
+    // The frame timestamp is the start of the frame, so half a 60 Hz frame later that frame is over.
     return performance.now() - this.#presentedFrameAt < SIXTY_HZ_FRAME_MS / 2;
   }
 
-  /** Only once a consumer draws, and never for a manual or detached canvas. */
   #presents() {
     return (
       this.#watched !== undefined &&
@@ -324,10 +241,6 @@ export class EmulatedCanvas extends HTMLElement {
     );
   }
 
-  /**
-   * A present cancels the one scheduled before it, so a consumer drawing every
-   * frame never gets a second present in the same frame.
-   */
   #follow(pace: Pace) {
     this.#cancelNext();
     if (pace === "active") {
@@ -426,7 +339,6 @@ export class EmulatedCanvas extends HTMLElement {
     return dissolving ? "active" : pace;
   }
 
-  /** Shows the frozen frame wherever the dissolve has not reached; false once it is done. */
   #dissolve(pixels: Uint8ClampedArray, now: number) {
     const from = this.#dissolveFrom!;
     this.#dissolveStart ??= now;
@@ -447,10 +359,6 @@ export class EmulatedCanvas extends HTMLElement {
     return true;
   }
 
-  /**
-   * A copy of the consumer's pixels for the passes to edit: they must stay the
-   * consumer's to draw over, and the next present starts from them again.
-   */
   #pixels(innerCanvas: OffscreenCanvas) {
     if (this.#drawn || this.#source === undefined) {
       this.#drawn = false;
@@ -469,11 +377,7 @@ export class EmulatedCanvas extends HTMLElement {
       : new ImageData(like.width, like.height);
   }
 
-  /**
-   * The bitmap's pixels, copied through a 2D canvas kept on the CPU: the
-   * consumer's context may not be 2D, so it has no `getImageData` to read, and
-   * reading back a GPU-backed one could force it off the GPU.
-   */
+  // Read back through a CPU canvas: the context may not be 2D, and reading a GPU-backed one could force it off the GPU.
   #read(source: OffscreenCanvas) {
     if (this.#readback === undefined) {
       this.#readback = new OffscreenCanvas(
@@ -493,13 +397,8 @@ export class EmulatedCanvas extends HTMLElement {
 
 const DISSOLVE_MS = 800;
 
-/** Blobs across the dissolve's mask, along its width. */
 const DISSOLVE_BLOBS = 8;
 
-/**
- * Simplex noise stretched to span 0–1, so a dissolve starts and finishes on
- * time however the noise happens to fall.
- */
 function dissolveThreshold(width: number, height: number) {
   const noise = makeNoise2D(NOISE_SEED);
   const threshold = new Float32Array(width * height);
@@ -524,10 +423,8 @@ function dissolveThreshold(width: number, height: number) {
   return threshold;
 }
 
-/** The idle redraw rate, for a pass that only drifts. */
 const IDLE_FRAME_MS = 1000 / 8;
 
-/** The 2D context's methods that change pixels; every other call leaves them be. */
 const PIXEL_WRITERS = [
   "clearRect",
   "fillRect",

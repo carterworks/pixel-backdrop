@@ -2,7 +2,6 @@ import { hexRgb, type Rgb } from "../lib/rgb.ts";
 
 let rgbContext: CanvasRenderingContext2D | null | undefined;
 
-/** Resolve any CSS colour to `[r, g, b]`. */
 export function colourRgb(value: string): Rgb {
   const hex = hexRgb(value);
   if (hex !== undefined) return hex;

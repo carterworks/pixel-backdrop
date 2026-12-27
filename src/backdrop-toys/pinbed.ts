@@ -8,13 +8,9 @@ import {
   visibleCells,
   type CellRect,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/**
- * The prototype tile was tuned at 48 cells across about 360 px. Radii and
- * speeds in its cells scale by the ratio of cell pitches so they cover the
- * same pixels.
- */
 const PROTOTYPE_CELL_PX = 360 / 48;
 const HOVER_DEPTH = 0.34;
 const PEBBLE_DEPTH = 0.6;
@@ -22,17 +18,12 @@ const TAP_DEPTH = 0.6;
 const HOLD_START = 0.45;
 const HOLD_RAMP_MS = 900;
 const GRAB = 0.3;
-/** A pin stays down this long after it was last pushed, then springs back. */
 const HOLD_MS = 700;
 const PEBBLE_DELAY_MS = 4000;
 const PEBBLE_JITTER_MS = 4000;
 const STEP_MS = 1000 / 60;
-/** A frame after a long pause, like a hidden tab, replays this much, not the whole gap. */
 const MAX_CATCH_UP_MS = 100;
-/**
- * Cells per step. Matching the tile in pixels would take over 20 s to cross a
- * 1440 px viewport, past the 30 s the contract allows the toy to settle in.
- */
+// Slower would not cross a wide screen within the 30 s a toy has to settle.
 const PEBBLE_SPEED = 0.2;
 const PEBBLE_SPEED_JITTER = 0.08;
 
@@ -44,22 +35,6 @@ const FINGERS = [
 ];
 const PRINT_DEPTH = 0.35;
 
-/**
- * A bed of pins. Pointer movement and presses push pins down; each springs
- * back at its own rate once left alone. A press held longer goes deeper.
- *
- * Until the first input, a faint handprint rests in the lower-left of the
- * visible area as a hint that the bed is live. It is frozen, so the toy stays
- * still; the first input lets it spring back like any other dent.
- *
- * The loop sleeps once every pin is up, so the ambient pebble is tied to
- * input: one rolls across the visible area a few seconds after the last
- * input, woken by a timer, then the toy goes still until the pointer is next
- * touched.
- *
- * It draws white on transparent, a pin's depth as its opacity in fifths, into
- * its own image data put whole each frame.
- */
 export const pinbed: Toy = {
   id: "pinbed",
   label: "Pinbed",
@@ -75,15 +50,11 @@ export const pinbed: Toy = {
     const pebbleRadius = 3 * scale;
     const palmRadius = 7 * scale;
     const fingerRadius = 2.2 * scale;
-    // The dent's far wall is lit above this rise over its up-left neighbour.
     const litRise = 0.04 / scale;
     const image = context.createImageData(columns, rows);
     const pixels = image.data;
     const depth = new Float32Array(columns * rows);
     const pushedAt = new Float32Array(columns * rows).fill(-Infinity);
-    // Only pins that are down are relaxed and drawn; scanning all of them each
-    // frame reads every cell of the grid, which is far more than the handful of
-    // dents ever need.
     const down = new Int32Array(columns * rows);
     const isDown = new Uint8Array(columns * rows);
     let downCount = 0;
@@ -303,18 +274,17 @@ export const pinbed: Toy = {
       if (pristine) wake();
     };
 
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      down: onDown,
+      move: onMove,
+      lift: onLift,
+      leave: onLeave,
+      resize: onResize,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       stop();
       clearTimeout(timer);
     };

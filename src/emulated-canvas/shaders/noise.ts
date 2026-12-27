@@ -8,14 +8,9 @@ import {
 import { clamp } from "../../lib/clamp.ts";
 import type { Shader } from "../shader.ts";
 
-/**
- * The noise is sampled at most this many pixels apart and filled in between.
- * At the backdrop's feature size that is a quarter of the samples per axis,
- * within 0.02 RMS (0.075 at worst) of sampling every pixel.
- */
 const MAX_NOISE_STEP = 4;
 
-/** Fewer samples than this per feature visibly flatten its peaks. */
+// Fewer samples per feature visibly flatten its peaks.
 const NOISE_SAMPLES_PER_FEATURE = 7.5;
 
 function knob(value: string | undefined, fallback: number) {
@@ -23,15 +18,6 @@ function knob(value: string | undefined, fallback: number) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-/**
- * A drifting simplex field under the frame, so its dark pixels shimmer: each
- * channel is lifted to the noise where that is brighter, like a `lighten`
- * blend, and the drawing shows on top. `data-noise` is its intensity (0–100),
- * `data-noise-scale` its feature size in pixels (default 8) and
- * `data-noise-speed` how fast it drifts (0–100, default 0). At the speeds the
- * backdrop uses the drift moves about a pixel per 60 Hz frame on a desktop
- * screen, so it redraws at the idle rate.
- */
 export const noise: Shader = {
   attributes: ["data-noise", "data-noise-scale", "data-noise-speed"],
   create() {

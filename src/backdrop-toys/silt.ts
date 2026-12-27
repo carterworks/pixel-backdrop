@@ -7,61 +7,33 @@ import {
   visibleCells,
   type Point,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/** White on transparent, so a faint grain lets any page show through. */
 const ALPHAS = [0, 140, 199, 255];
-/**
- * Tunables below were set on the tuned grid; they scale by `width / TUNED_GRID`
- * so pours, taps and the trickle keep their on-screen size on a denser canvas.
- */
 const POUR_GRAINS = 3;
 const POUR_SPREAD = 3;
 const DOUBLE_TAP_MS = 380;
 const DOUBLE_TAP_CELLS = 10;
 const TRICKLE_JITTER = 1.5;
 
-/**
- * The starting dune is a half-cosine bump. Its height is a seventh of its width
- * so the slope stays under half a cell per cell: any steeper and grains would
- * slip, and the "settled" scene would animate.
- */
 const DUNE_WIDTH_SHARE = 0.4;
+// Any steeper and the resting dune's grains slip, so the still scene would animate.
 const DUNE_HEIGHT_SHARE = 0.14;
 
-/** Quiet time before the stream starts, and how long after input it may run. */
 const TRICKLE_AFTER_MS = 3000;
 const TRICKLE_UNTIL_MS = 10_000;
 const TRICKLE_EVERY_STEPS = 2;
-/** Steps in the trickle window run at ~8 fps: nothing moves between grains. */
 const IDLE_FRAME_MS = 125;
 const STEP_MS = 1000 / 60;
-/** A frame after a long pause, like a hidden tab, replays this much, not the whole gap. */
 const MAX_CATCH_UP_MS = 100;
 
-/**
- * Once the heap rests, the sieve opens for a short drip and then the loop
- * sleeps until the next one. A full tray (~3.5k grains at the tuned grid) takes
- * about two minutes to empty at this pace, and frames only run during a drip.
- */
 const DRIP_EVERY_MS = 1000;
 const DRIP_STEPS = 6;
 const DRIP_GRAINS = 30;
-/** Sweeps a drip may fast-forward to rest the heap, instead of animating them. */
 const MAX_SETTLE_SWEEPS = 200;
 const TIPPED_DRAIN = 12;
 
-/**
- * Falling sand in a tray the size of the visible screen. Grains pile on its
- * bottom edge and slip down dunes; the sieve floor drips grains through, so an
- * untouched tab slowly empties and the loop can stop. A double-tap tips the
- * tray out: gravity reverses and the new floor is wide open until the sand is
- * gone.
- *
- * Until the first input a small settled dune rests on the floor as a hint that
- * the tray is live. It is frozen and costs nothing; the first input hands it
- * to the normal sim, so it drains like any poured sand.
- */
 export const silt: Toy = {
   id: "silt",
   label: "Silt",
@@ -75,10 +47,7 @@ export const silt: Toy = {
     const pourGrains = Math.round(POUR_GRAINS * scale);
     const pourSpread = POUR_SPREAD * scale;
     const tapCells = DOUBLE_TAP_CELLS * scale;
-    // A grain falls one cell per sweep, so sweeping once per cell-size ratio
-    // keeps its speed in px/s.
     const sweepsPerStep = Math.max(1, Math.round(scale));
-    // The tray holds scale² as many grains, so a tip-out needs scale² the rate.
     const tippedDrain = Math.round(TIPPED_DRAIN * scale * scale);
     const dripPerStep = Math.round((DRIP_GRAINS * scale * scale) / DRIP_STEPS);
     const grains = new Uint8Array(columns * rows);
@@ -112,14 +81,11 @@ export const silt: Toy = {
     let top = 0;
     let bottom = rows - 1;
     let refit = true;
-    // Rows that may hold grains, so a sweep and a render skip the empty rest.
-    // Both only ever hold a superset of the grains, never fewer.
+    // A superset of the rows holding grains, so sweeps skip the empty rest.
     let minRow = rows;
     let maxRow = -1;
-    // Rows the image last showed grains in, which the next render must clear.
     let shownMin = rows;
     let shownMax = -1;
-    // Set once a sweep moves nothing; anything that can move a grain clears it.
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -164,9 +130,6 @@ export const silt: Toy = {
       return true;
     };
 
-    // Steps sideways, level, to the edge of a step whose far side is free, so
-    // the grain tumbles down next sweep; a heap then rests at about half the
-    // slope that diagonal slips alone leave.
     const creep = (x: number, row: number, next: number, side: number) => {
       const nx = x + side;
       const far = nx + side;
@@ -212,8 +175,6 @@ export const silt: Toy = {
       }
     };
 
-    // Grains outside the visible rect never move or drain, so they would hold
-    // the loop in "active" forever; they are off-screen anyway.
     const dropOutside = () => {
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < columns; x += 1) {
@@ -263,7 +224,6 @@ export const silt: Toy = {
       }
     };
 
-    // Whether the visible rect moved since the last fit.
     const fit = () => {
       const visible = visibleCells(canvas);
       const nextLeft = Math.max(0, Math.ceil(visible.left));
@@ -321,6 +281,20 @@ export const silt: Toy = {
     const pace = fixedStep(STEP_MS, MAX_CATCH_UP_MS);
     let now = 0;
 
+    const pourToPointer = () => {
+      const here = hasPointer ? pointer : pressAt;
+      const origin = pourTrail ? pourAt : pressAt;
+      lineFrom.x = Math.floor(origin.x);
+      lineFrom.y = Math.floor(origin.y);
+      lineTo.x = Math.floor(here.x);
+      lineTo.y = Math.floor(here.y);
+      line(lineFrom, lineTo, put);
+      pourAt.x = here.x;
+      pourAt.y = here.y;
+      pourTrail = true;
+      pour(here.x, here.y);
+    };
+
     const step = () => {
       const moved = refit && fit();
       refit = false;
@@ -332,21 +306,8 @@ export const silt: Toy = {
       if (moved) dropOutside();
 
       pouring = held;
-      if (pouring) {
-        const here = hasPointer ? pointer : pressAt;
-        const origin = pourTrail ? pourAt : pressAt;
-        lineFrom.x = Math.floor(origin.x);
-        lineFrom.y = Math.floor(origin.y);
-        lineTo.x = Math.floor(here.x);
-        lineTo.y = Math.floor(here.y);
-        line(lineFrom, lineTo, put);
-        pourAt.x = here.x;
-        pourAt.y = here.y;
-        pourTrail = true;
-        pour(here.x, here.y);
-      } else {
-        pourTrail = false;
-      }
+      if (pouring) pourToPointer();
+      else pourTrail = false;
 
       const quietSince = now - lastInputAt;
       sweep += 1;
@@ -459,18 +420,17 @@ export const silt: Toy = {
       wake();
     };
 
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    canvas.addEventListener("pointerleave", onLeave, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      down: onDown,
+      move: onMove,
+      lift: onLift,
+      leave: onLeave,
+      resize: onResize,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       loop.stop();
       clearTimeout(timer);
     };

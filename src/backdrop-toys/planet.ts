@@ -8,9 +8,10 @@ import {
   visibleCells,
   type Point,
   type Toy,
+  listen,
 } from "./toy.ts";
 
-/** Land in 10° cells, from 90°N and 180°W. */
+// Land in 10° cells, from 90°N and 180°W.
 const LAND = [
   "............###.....................",
   ".......#########..........###.......",
@@ -35,37 +36,15 @@ const SPHERE_POINTS = 16_000;
 const CITIES = 80;
 const SPIRE = 1.015;
 const TILT = 0.55;
-/** Radians per ms it drifts at untouched: a turn in about three and a half minutes. */
 const DRIFT = 0.00003;
-/**
- * How long it drifts after the start or the last press, then how long the
- * drift eases out over, together well inside the 30 s the contract allows.
- */
 const DRIFT_MS = 15_000;
 const EASE_OUT_MS = 8000;
-/** The share of the gap to the drift kept each step, so a fling slows to it. */
 const FRICTION = 0.96;
-/** Radians per ms within which the speed has reached the drift. */
 const STILL_SPEED = 1e-6;
-/**
- * A press held this long without moving catches a fling, and a release this
- * long after the last move drops it; a quicker tap leaves it turning.
- */
 const FLING_MS = 100;
 const STEP_MS = 1000 / 60;
 const MAX_CATCH_UP_MS = 100;
 
-/**
- * A planet of points rising from the lower right of the visible cells, its
- * land a Fibonacci sphere masked by a coarse map, shaded by depth behind a
- * dashed limb, with short spires for cities. It drifts slowly on its own, and
- * a horizontal drag turns it; a fling slows back to the drift, and a held
- * press stops it. A while after the start or the last press the drift eases
- * to a stop and the loop sleeps.
- *
- * It draws white on transparent, each shade as alpha, into its own image
- * data put whole each frame.
- */
 export const planet: Toy = {
   id: "planet",
   label: "Planet",
@@ -102,7 +81,6 @@ export const planet: Toy = {
       const across = right - left;
       const tall = bottom - top;
       const size = Math.min(tall, (across * 9) / 16);
-      // Eases from square to 9:16 rather than switching, so a near-square window doesn't jump.
       const portrait = clamp(((1 - across / tall) * 16) / 7, 0, 1);
       cx = right - 0.46 * size;
       cy = bottom + (0.42 - 0.88 * portrait) * size;
@@ -208,7 +186,7 @@ export const planet: Toy = {
     });
 
     const onDown = (event: PointerEvent) => {
-      // A forwarded copy is untrusted, and the relay already holds its pointer.
+      // The backdrop's forwarded copies are untrusted, and it already holds the pointer.
       if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
       held = true;
       dragX = pointOn(canvas, event).x;
@@ -220,7 +198,6 @@ export const planet: Toy = {
       dragging = true;
       const x = pointOn(canvas, event).x;
       const now = performance.now();
-      // The near side moves against the angle, so a drag right lowers it.
       const turn = (dragX - x) / radius;
       angle += turn;
       speed += (turn / Math.max(1, now - movedAt) - speed) * 0.5;
@@ -243,17 +220,16 @@ export const planet: Toy = {
       wake();
     };
 
-    const listening = new AbortController();
-    const { signal } = listening;
-    canvas.addEventListener("pointerdown", onDown, { signal });
-    canvas.addEventListener("pointermove", onMove, { signal });
-    canvas.addEventListener("pointerup", onLift, { signal });
-    canvas.addEventListener("pointercancel", onLift, { signal });
-    window.addEventListener("resize", onResize, { signal });
+    const unlisten = listen(canvas, {
+      down: onDown,
+      move: onMove,
+      lift: onLift,
+      resize: onResize,
+    });
     wake();
 
     return () => {
-      listening.abort();
+      unlisten();
       stop();
     };
   },

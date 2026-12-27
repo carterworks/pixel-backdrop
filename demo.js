@@ -1,12 +1,19 @@
-/** Rewrites the given query parameters in place, without a history entry. */
 function setParams(entries) {
   const url = new URL(location.href);
   for (const [key, value] of entries) url.searchParams.set(key, value);
   history.replaceState(history.state, "", url);
 }
 
-/** Shows and hides the settings card from its toggle button, kept in the URL as `settings`. */
-export function settingsToggle(toggle, card) {
+export function settingsToggle(card) {
+  const toggle = document.createElement("button");
+  toggle.id = "toggle";
+  toggle.type = "button";
+  toggle.setAttribute("aria-label", "Settings");
+  toggle.setAttribute("aria-controls", card.id);
+  toggle.innerHTML = `<svg viewBox="0 0 9 9" aria-hidden="true">
+    <path d="M0 1h9v1H0zM2 0h2v3H2zM0 4h9v1H0zM5 3h2v3H5zM0 7h9v1H0zM2 6h2v3H2z" />
+  </svg>`;
+  document.body.append(toggle);
   const show = (shown) => {
     card.hidden = !shown;
     toggle.setAttribute("aria-expanded", shown);
@@ -16,11 +23,6 @@ export function settingsToggle(toggle, card) {
   toggle.onclick = () => show(card.hidden);
 }
 
-/**
- * Mirrors each control's value in the URL under its id, so a copied link
- * opens on the same settings. Restores them from the URL first; a value the
- * control cannot hold, such as a select's missing option, is ignored.
- */
 export function urlSettings(controls) {
   const params = new URLSearchParams(location.search);
   for (const control of controls) {
@@ -45,11 +47,17 @@ export function urlSettings(controls) {
   save();
 }
 
-/** Counts frames into the `.fps` meter: the rate, its 1% low and the last 30 s. */
-export function frameMeter(meter) {
-  const [rate, low, history] = ["fps-rate", "fps-low", "fps-history"].map(
-    (id) => meter.querySelector(`#${id}`),
-  );
+export function frameMeter() {
+  const meter = document.createElement("div");
+  meter.className = "fps";
+  meter.hidden = true;
+  meter.innerHTML = `<p></p><p></p>
+    <svg viewBox="0 0 60 1" preserveAspectRatio="none" aria-hidden="true">
+      <polyline></polyline>
+    </svg>`;
+  document.body.append(meter);
+  const [rate, low] = meter.querySelectorAll("p");
+  const history = meter.querySelector("polyline");
   const SAMPLE_MS = 500;
   const HISTORY_MS = 30_000;
   const SLOTS = HISTORY_MS / SAMPLE_MS;
