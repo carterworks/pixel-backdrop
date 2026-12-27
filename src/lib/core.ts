@@ -3,7 +3,6 @@ import { WASM } from "./wasm.ts";
 type Slice = [address: number, length: number];
 type Rect = [left: number, top: number, right: number, bottom: number];
 
-// The Blood half of the package: every `@export` in src/**/*.blood.
 type Exports = {
   memory: WebAssembly.Memory;
   __wasm_call_ctors(): void;
@@ -35,11 +34,12 @@ type Exports = {
   pb_texture_at(texture: bigint, x: number, y: number): number;
 };
 
-const compiled = new WebAssembly.Module(
-  Uint8Array.from(atob(WASM), (c) => c.charCodeAt(0)),
-);
+const packed = atob(WASM);
+const bytes = new Uint8Array(packed.length);
+// `Uint8Array.from` with a mapper takes twenty times as long.
+for (let i = 0; i < bytes.length; i++) bytes[i] = packed.charCodeAt(i);
+const compiled = new WebAssembly.Module(bytes);
 
-/** A private copy of the Blood half and its memory, which go when their owner does. */
 export class Core {
   readonly run: Exports;
   #said: string[] = [];
@@ -75,7 +75,6 @@ export class Core {
     return this.#said;
   }
 
-  /** Copies an image over `bitmap`, or into a new one if that is missing or another size. */
   hold({ width, height, data }: ImageData, bitmap?: Bitmap) {
     if (bitmap?.width === width && bitmap.height === height) {
       bitmap.image.data.set(data);
