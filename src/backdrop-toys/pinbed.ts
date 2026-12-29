@@ -8,7 +8,6 @@ import {
   visibleCells,
   type CellRect,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const PROTOTYPE_CELL_PX = 360 / 48;
@@ -78,7 +77,6 @@ export const pinbed: Toy = {
     let seenY = Number.NaN;
     let lit = false;
     let now = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const push = (
       x: number,
@@ -211,8 +209,6 @@ export const pinbed: Toy = {
     };
 
     const step = (time: number) => {
-      clearTimeout(timer);
-      timer = undefined;
       now = time;
 
       if (pristine) {
@@ -229,12 +225,12 @@ export const pinbed: Toy = {
       if (held || downCount > 0 || pebble !== undefined) return true;
       pace.restart();
       if (pebbleAt !== undefined) {
-        timer = setTimeout(wake, Math.max(0, pebbleAt - now));
+        loop.wakeIn(Math.max(0, pebbleAt - now));
       }
       return false;
     };
 
-    const { wake, stop } = frameLoop(step);
+    const loop = frameLoop(step);
 
     const receive = (event: PointerEvent) => {
       const point = pointOn(canvas, event);
@@ -243,7 +239,7 @@ export const pinbed: Toy = {
       hovering = true;
       pristine = false;
       inputPending = true;
-      wake();
+      loop.wake();
     };
 
     const onDown = (event: PointerEvent) => {
@@ -262,7 +258,7 @@ export const pinbed: Toy = {
       held = false;
       inputPending = true;
       if (event.pointerType === "touch") hovering = false;
-      wake();
+      loop.wake();
     };
 
     const onLeave = () => {
@@ -271,22 +267,15 @@ export const pinbed: Toy = {
 
     const onResize = () => {
       visible = visibleCells(canvas);
-      if (pristine) wake();
+      if (pristine) loop.wake();
     };
 
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       down: onDown,
       move: onMove,
       lift: onLift,
       leave: onLeave,
       resize: onResize,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      stop();
-      clearTimeout(timer);
-    };
   },
 };

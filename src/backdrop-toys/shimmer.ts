@@ -1,6 +1,6 @@
 import { clamp } from "../lib/clamp.ts";
 import { line } from "./line.ts";
-import { listen, frameLoop, pointOn, TUNED_GRID, type Point, type Toy } from "./toy.ts";
+import { frameLoop, pointOn, TUNED_GRID, type Point, type Toy } from "./toy.ts";
 
 const MAX_RIPPLES = 24;
 const RIPPLE_SIZE = 25;
@@ -52,7 +52,12 @@ export const shimmer: Toy = {
       const right = Math.min(width - 1, Math.floor(ripple.x) + reach);
       for (let y = top; y <= bottom; y += 1) {
         for (let x = left; x <= right; x += 1) {
-          const distance = Math.hypot(x + 0.5 - ripple.x, y + 0.5 - ripple.y);
+          // Far cheaper than `hypot`, and close enough to rule most cells out.
+          const dx = x + 0.5 - ripple.x;
+          const dy = y + 0.5 - ripple.y;
+          const near = Math.sqrt(dx * dx + dy * dy);
+          if (Math.abs(near - radius) > 1.01) continue;
+          const distance = Math.hypot(dx, dy);
           const cover = 1 - Math.abs(distance - radius);
           if (cover > 0) plot(x, y, cover * strength * 255);
         }
@@ -83,7 +88,7 @@ export const shimmer: Toy = {
       return drew;
     };
 
-    const { wake, stop } = frameLoop(draw);
+    const loop = frameLoop(draw);
 
     const onMove = (event: PointerEvent) => {
       const point = pointOn(canvas, event);
@@ -100,14 +105,14 @@ export const shimmer: Toy = {
       hovered.y = y;
       hovering = true;
       moved = true;
-      wake();
+      loop.wake();
     };
 
     const onDown = (event: PointerEvent) => {
       if (event.pointerType === "touch") hovering = false;
       ripples.push(pointOn(canvas, event));
       if (ripples.length > MAX_RIPPLES) ripples.shift();
-      wake();
+      loop.wake();
     };
 
     const onLift = (event: PointerEvent) => {
@@ -118,17 +123,11 @@ export const shimmer: Toy = {
       hovering = false;
     };
 
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       move: onMove,
       down: onDown,
       lift: onLift,
       leave: onLeave,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      stop();
-    };
   },
 };

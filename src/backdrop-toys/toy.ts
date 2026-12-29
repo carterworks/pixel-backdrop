@@ -24,6 +24,8 @@ export type Toy = {
 
 export const TUNED_GRID = 80;
 
+export const CLEAR_WHITE = 0x00ffffff;
+
 const REFERENCE_WIDTH_PX = 1440;
 
 export const cellScale = (designCellPx: number, width: number) =>
@@ -51,36 +53,50 @@ export function fixedStep(stepMs: number, maxCatchUpMs: number) {
   };
 }
 
+// How much of an idle drift is left: all of it for `holdMs`, then eased down to none over `easeMs`.
+export const easeOff = (idleMs: number, holdMs: number, easeMs: number) =>
+  (1 + Math.cos(Math.PI * clamp((idleMs - holdMs) / easeMs, 0, 1))) / 2;
+
 export function frameLoop(step: (now: number) => boolean) {
   let frame: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = (now: number) => {
     frame = undefined;
     if (step(now)) wake();
   };
   const wake = () => {
+    clearTimeout(timer);
     if (frame === undefined) frame = requestAnimationFrame(tick);
   };
   return {
     wake,
-    stop() {
-      cancelAnimationFrame(frame ?? 0);
-      frame = undefined;
+    wakeIn(ms: number) {
+      timer = setTimeout(wake, ms);
+    },
+    run(canvas: ToyCanvas, on: Listeners) {
+      const unlisten = listen(canvas, on);
+      wake();
+      return () => {
+        unlisten();
+        clearTimeout(timer);
+        cancelAnimationFrame(frame ?? 0);
+        frame = undefined;
+      };
     },
   };
 }
 
 type Listener = (event: PointerEvent) => void;
 
-export function listen(
-  canvas: ToyCanvas,
-  on: {
-    move?: Listener;
-    down?: Listener;
-    lift?: Listener;
-    leave?: Listener;
-    resize?: () => void;
-  },
-) {
+type Listeners = {
+  move?: Listener;
+  down?: Listener;
+  lift?: Listener;
+  leave?: Listener;
+  resize?: () => void;
+};
+
+export function listen(canvas: ToyCanvas, on: Listeners) {
   const listening = new AbortController();
   const { signal } = listening;
   const listeners = {

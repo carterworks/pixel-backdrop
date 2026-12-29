@@ -1,10 +1,10 @@
 import {
+  easeOff,
   frameLoop,
   pointOn,
   TUNED_GRID,
   visibleCells,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const RADIUS = 14;
@@ -29,6 +29,8 @@ const EXPOSURE = 3;
 const LIGHT = 4;
 const GLASS = [0.12, 0.15, 0.2];
 
+type Path = { count: number; cells: Int32Array; weights: Float64Array };
+
 export const prism: Toy = {
   id: "prism",
   label: "Prism",
@@ -40,7 +42,10 @@ export const prism: Toy = {
     const scale = width / TUNED_GRID;
     const image = context.createImageData(width, height);
     const pixels = image.data;
-    const light = new Float32Array(width * height * 3);
+    const words = new Uint32Array(pixels.buffer);
+    // A cell wider on every side, so a line along an edge needs no checks.
+    const stride = width + 2;
+    const light = new Float32Array(stride * (height + 2) * 3);
     const tone = new Uint8ClampedArray(1024);
     for (let at = 0; at < tone.length; at += 1) {
       tone[at] = 255 * (1 - Math.exp((-at / 256) * EXPOSURE));
@@ -86,10 +91,7 @@ export const prism: Toy = {
 
     const drift = (now: number) => {
       touchedAt ??= now;
-      const easing = (now - touchedAt - DRIFT_MS) / EASE_OUT_MS;
-      if (easing <= 0) return DRIFT;
-      if (easing >= 1) return 0;
-      return (DRIFT / 2) * (1 + Math.cos(Math.PI * easing));
+      return DRIFT * easeOff(now - touchedAt, DRIFT_MS, EASE_OUT_MS);
     };
 
     const squeeze = (now: number) => {
@@ -106,39 +108,81 @@ export const prism: Toy = {
       }
     };
 
-    const stroke = (
+    // Which cells a line lights, as the top left of each block of four, and by how much.
+    const path = (): Path => ({
+      count: 0,
+      cells: new Int32Array(4 * (width + height)),
+      weights: new Float64Array(16 * (width + height)),
+    });
+    const beam = path();
+    const spread = path();
+
+    const plan = (
+      into: Path,
       x0: number,
       y0: number,
       x1: number,
       y1: number,
-      r: number,
-      g: number,
-      b: number,
     ) => {
+      const { cells, weights } = into;
+      into.count = 0;
       const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2);
-      if (steps === 0) return;
-      const share = 0.5;
+      if (steps === 0) return into;
+      let at = 0;
       for (let step = 0; step <= steps; step += 1) {
         const x = x0 + ((x1 - x0) * step) / steps - 0.5;
         const y = y0 + ((y1 - y0) * step) / steps - 0.5;
-        const column = Math.floor(x);
-        const row = Math.floor(y);
-        const fx = x - column;
-        const fy = y - row;
-        for (let dy = 0; dy < 2; dy += 1) {
-          const py = row + dy;
-          if (py < 0 || py >= height) continue;
-          const wy = dy === 0 ? 1 - fy : fy;
-          for (let dx = 0; dx < 2; dx += 1) {
-            const px = column + dx;
-            if (px < 0 || px >= width) continue;
-            const weight = share * wy * (dx === 0 ? 1 - fx : fx);
-            const at = (py * width + px) * 3;
-            light[at] += r * weight;
-            light[at + 1] += g * weight;
-            light[at + 2] += b * weight;
-          }
+        const column = Math.floor(x) | 0;
+        const row = Math.floor(y) | 0;
+        if (column < -1 || column >= width || row < -1 || row >= height) {
+          continue;
         }
+        const fx = x - column;
+        const above = 0.5 * (1 - (y - row));
+        const below = 0.5 * (y - row);
+        cells[at >> 2] = ((row + 1) * stride + column + 1) * 3;
+        weights[at] = above * (1 - fx);
+        weights[at + 1] = above * fx;
+        weights[at + 2] = below * (1 - fx);
+        weights[at + 3] = below * fx;
+        at += 4;
+      }
+      into.count = at >> 2;
+      return into;
+    };
+
+    const layPair = (
+      { cells, weights, count }: Path,
+      c: number,
+      d: number,
+      u: number,
+      v: number,
+    ) => {
+      for (let k = 0; k < count; k += 1) {
+        const at = cells[k];
+        const under = at + stride * 3;
+        const topLeft = weights[k * 4];
+        const topRight = weights[k * 4 + 1];
+        const lowLeft = weights[k * 4 + 2];
+        const lowRight = weights[k * 4 + 3];
+        light[at + c] += u * topLeft;
+        light[at + d] += v * topLeft;
+        light[at + 3 + c] += u * topRight;
+        light[at + 3 + d] += v * topRight;
+        light[under + c] += u * lowLeft;
+        light[under + d] += v * lowLeft;
+        light[under + 3 + c] += u * lowRight;
+        light[under + 3 + d] += v * lowRight;
+      }
+    };
+
+    // Each hue leaves a channel dark, and adding nothing costs as much as adding light.
+    const lay = (along: Path, r: number, g: number, b: number) => {
+      if (b === 0) layPair(along, 0, 1, r, g);
+      else if (g === 0) layPair(along, 0, 2, r, b);
+      else {
+        layPair(along, 1, 2, g, b);
+        if (r > 0) layPair(along, 0, 0, r, 0);
       }
     };
 
@@ -196,12 +240,14 @@ export const prism: Toy = {
           const exitY =
             dy > 0 ? (height - y) / dy : dy < 0 ? -y / dy : Infinity;
           const reach = Math.max(0, Math.min(exitX, exitY));
-          stroke(x, y, x + dx * reach, y + dy * reach, r, g, b);
+          lay(plan(spread, x, y, x + dx * reach, y + dy * reach), r, g, b);
           return;
         }
         const hitX = x + dx * nearest;
         const hitY = y + dy * nearest;
-        stroke(x, y, hitX, hitY, r, g, b);
+        const along = bounce === 0 ? beam : spread;
+        if (bounce > 0 || hue === 0) plan(along, x, y, hitX, hitY);
+        lay(along, r, g, b);
         if (normalX * dx + normalY * dy > 0) {
           normalX = -normalX;
           normalY = -normalY;
@@ -247,11 +293,14 @@ export const prism: Toy = {
       light.fill(0);
       const glow = 1 + 3 * squeezed;
       for (let edge = 0; edge < 3; edge += 1) {
-        stroke(
-          corners[edge * 2],
-          corners[edge * 2 + 1],
-          corners[((edge + 1) % 3) * 2],
-          corners[((edge + 1) % 3) * 2 + 1],
+        lay(
+          plan(
+            spread,
+            corners[edge * 2],
+            corners[edge * 2 + 1],
+            corners[((edge + 1) % 3) * 2],
+            corners[((edge + 1) % 3) * 2 + 1],
+          ),
           GLASS[0] * glow,
           GLASS[1] * glow,
           GLASS[2] * glow,
@@ -279,7 +328,12 @@ export const prism: Toy = {
         for (let hue = 0; hue < HUES; hue += 1)
           trace(x, y, -fromX, -fromY, hue);
       }
-      for (let at = 0, i = 0; at < light.length; at += 3, i += 4) {
+      words.fill(0);
+      let at = stride * 3;
+      for (let i = 0; i < pixels.length; i += 4, at += 3) {
+        // The margin's two cells, between one row and the next.
+        if (i % (width * 4) === 0) at += i === 0 ? 3 : 6;
+        if (light[at] + light[at + 1] + light[at + 2] === 0) continue;
         const r = tone[Math.min(1023, (light[at] * 256) | 0)];
         const g = tone[Math.min(1023, (light[at + 1] * 256) | 0)];
         const b = tone[Math.min(1023, (light[at + 2] * 256) | 0)];
@@ -294,7 +348,7 @@ export const prism: Toy = {
       return true;
     };
 
-    const { wake, stop } = frameLoop(draw);
+    const loop = frameLoop(draw);
 
     const aim = (event: PointerEvent) => {
       const point = pointOn(canvas, event);
@@ -307,32 +361,26 @@ export const prism: Toy = {
       }
       touchedAt = performance.now();
       dirty = true;
-      wake();
+      loop.wake();
     };
 
     const onDown = (event: PointerEvent) => {
       aim(event);
       kick += KICK;
       pressedAt = performance.now();
-      wake();
+      loop.wake();
     };
 
     const onResize = () => {
       fit();
-      wake();
+      loop.wake();
     };
 
-    const unlisten = listen(canvas, {
+    fit();
+    return loop.run(canvas, {
       move: aim,
       down: onDown,
       resize: onResize,
     });
-    fit();
-    wake();
-
-    return () => {
-      unlisten();
-      stop();
-    };
   },
 };

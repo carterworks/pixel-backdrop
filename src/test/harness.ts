@@ -60,13 +60,24 @@ export class SoftCanvas {
     this.pixels.fill(0);
   }
 
-  putImageData(image: ImageData, left: number, top: number) {
-    count("written", image.width * image.height);
+  putImageData(
+    image: ImageData,
+    left: number,
+    top: number,
+    dirtyLeft = 0,
+    dirtyTop = 0,
+    dirtyWidth = image.width,
+    dirtyHeight = image.height,
+  ) {
+    count("written", dirtyWidth * dirtyHeight);
     const line = image.width * 4;
     if (left < 0 || left + image.width > this.width) {
       throw new Error("Drew outside the canvas");
     }
-    for (let y = 0; y < image.height; y += 1) {
+    if (dirtyLeft !== 0 || dirtyWidth !== image.width) {
+      throw new Error("Only whole rows can be drawn");
+    }
+    for (let y = dirtyTop; y < dirtyTop + dirtyHeight; y += 1) {
       const row = image.data.subarray(y * line, (y + 1) * line);
       this.pixels.set(row, ((top + y) * this.width + left) * 4);
     }

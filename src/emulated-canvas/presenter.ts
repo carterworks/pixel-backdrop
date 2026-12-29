@@ -1,5 +1,10 @@
 import { multiplyOverlay, type Rgb } from "../lib/rgb.ts";
 import { colourRgb } from "./colour.ts";
+import { type Glow, shine } from "./glow.ts";
+import { type Layer, makeLayer, put, type Rows } from "./layer.ts";
+import type { ShaderFrame } from "./shader.ts";
+
+type Changes = Pick<ShaderFrame, "changed" | "count">;
 
 export const SHAPES = [
   "square",
@@ -215,9 +220,6 @@ function downTriangles() {
 const glows = (shape: PixelShape) =>
   SHIFTED[shape]?.(0).some(({ shines }) => shines) ?? false;
 
-// The glow is plain paint, not a blur filter with an additive blend, which software rendering re-does on every present.
-const GLOW = 0.8;
-
 const GLOW_STYLE = `
     :host {
       isolation: isolate;
@@ -229,75 +231,6 @@ const GLOW_STYLE = `
       position: absolute;
       z-index: 1;
     }`;
-
-type Glowing = {
-  context: CanvasRenderingContext2D;
-  image: ImageData;
-  light: Float32Array;
-  across: Float32Array;
-};
-
-// Paint can only cover, never add, so stripes are lit brighter to make up for the glow laid over them.
-function shine(
-  pixels: Uint8ClampedArray,
-  columns: number,
-  rows: number,
-  { image, light, across }: Glowing,
-  stripes: Uint8ClampedArray,
-) {
-  for (let at = 0, i = 0; at < light.length; at += 3, i += 4) {
-    const alpha = pixels[i + 3] / 255;
-    light[at] = pixels[i] * alpha;
-    light[at + 1] = pixels[i + 1] * alpha;
-    light[at + 2] = pixels[i + 2] * alpha;
-  }
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const at = (row * columns + column) * 3;
-      const left = column > 0 ? at - 3 : at;
-      const right = column < columns - 1 ? at + 3 : at;
-      for (let c = 0; c < 3; c += 1) {
-        across[at + c] =
-          (light[left + c] + 6 * light[at + c] + light[right + c]) / 8;
-      }
-    }
-  }
-  const glow = image.data;
-  const line = columns * 3;
-  for (let row = 0, pixel = 0; row < rows; row += 1) {
-    const up = row > 0 ? -line : 0;
-    const down = row < rows - 1 ? line : 0;
-    for (let column = 0; column < columns; column += 1, pixel += 1) {
-      const at = pixel * 3;
-      const i = pixel * 4;
-      let peak = 0;
-      for (let c = 0; c < 3; c += 1) {
-        const blurred =
-          (across[at + up + c] + 6 * across[at + c] + across[at + down + c]) /
-          8;
-        light[at + c] = GLOW * blurred;
-        peak = Math.max(peak, light[at + c]);
-      }
-      const cover = Math.round(peak);
-      const shown = cover / 255;
-      for (let c = 0; c < 3; c += 1) {
-        glow[i + c] = cover === 0 ? 0 : Math.min(255, light[at + c] / shown);
-      }
-      glow[i + 3] = cover;
-      for (let k = 0; k < 3; k += 1) {
-        const stripe = (pixel * 3 + k) * 4;
-        for (let c = 0; c < 3; c += 1) {
-          const sum = Math.min(
-            255,
-            light[at + c] + (c === k ? pixels[i + c] : 0),
-          );
-          stripes[stripe + c] = (sum - shown * glow[i + c]) / (1 - shown);
-        }
-        stripes[stripe + 3] = pixels[i + 3];
-      }
-    }
-  }
-}
 
 const covered = (shape: PixelShape) =>
   SHIFTED[shape]?.(0).some(({ covers }) => covers) ?? false;
@@ -362,35 +295,27 @@ function displayStyle(
 export class Presenter {
   readonly #columns: number;
   readonly #rows: number;
+  readonly #whole: Rows;
   readonly #style: HTMLStyleElement;
   readonly #display: HTMLCanvasElement;
   #context?: CanvasRenderingContext2D;
-  #echo?: {
-    context: CanvasRenderingContext2D;
-    shadow: ImageData;
-    words: Uint32Array;
-  };
+  #echo?: Layer;
   #opacity = 0;
   #unlitColour?: string;
   #unlit: Rgb = WHITE;
   #shown?: ImageData;
-  #shownWords?: Uint32Array;
   #shiftedShape?: PixelShape;
-  #glow?: Glowing;
+  #glow?: Glow;
   #covered = false;
-  #shifted: {
-    context: CanvasRenderingContext2D;
-    image: ImageData;
-    words: Uint32Array;
-    from: Int32Array;
-    shines: boolean;
-  }[] = [];
-  readonly #factor: Rgb = [1, 1, 1];
-  readonly #paint: Rgb = [0, 0, 0];
+  #shifted: (Layer & { from: Int32Array; shines: boolean })[] = [];
+  // The shadow each colour casts, by a hash of it. An empty slot is right for transparent.
+  readonly #colours = new Uint32Array(SHADOWS);
+  readonly #shadows = new Uint32Array(SHADOWS);
 
   constructor(root: ShadowRoot, columns: number, rows: number) {
     this.#columns = columns;
     this.#rows = rows;
+    this.#whole = { top: 0, bottom: rows };
     this.#display = document.createElement("canvas");
     this.#display.width = columns;
     this.#display.height = rows;
@@ -421,15 +346,10 @@ export class Presenter {
     let last: Element = this.#display;
     this.#shifted = (SHIFTED[shape]?.(this.#columns) ?? []).flatMap(
       (shifted) => {
-        const canvas = document.createElement("canvas");
-        canvas.className = shifted.name;
-        canvas.width = shifted.columns;
-        canvas.height = this.#rows;
-        const context = canvas.getContext("2d");
-        if (context === null) return [];
-        last.after(canvas);
-        last = canvas;
-        const image = new ImageData(shifted.columns, this.#rows);
+        const layer = makeLayer(shifted.name, shifted.columns, this.#rows);
+        if (layer === undefined) return [];
+        last.after(layer.context.canvas);
+        last = layer.context.canvas;
         const from = new Int32Array(shifted.columns * this.#rows);
         for (let row = 0, at = 0; row < this.#rows; row += 1) {
           for (let column = 0; column < shifted.columns; column += 1, at += 1) {
@@ -440,15 +360,7 @@ export class Presenter {
                 : -1;
           }
         }
-        return [
-          {
-            context,
-            image,
-            words: new Uint32Array(image.data.buffer),
-            from,
-            shines: shifted.shines ?? false,
-          },
-        ];
+        return [{ ...layer, from, shines: shifted.shines ?? false }];
       },
     );
     this.#showShifted();
@@ -459,44 +371,59 @@ export class Presenter {
     this.#glow?.context.canvas.remove();
     this.#glow = undefined;
     if (!on) return;
-    const canvas = document.createElement("canvas");
-    canvas.className = "glow";
-    canvas.width = this.#columns;
-    canvas.height = this.#rows;
-    const context = canvas.getContext("2d");
-    if (context === null) return;
-    (this.#shifted.at(-1)?.context.canvas ?? this.#display).after(canvas);
+    const layer = makeLayer("glow", this.#columns, this.#rows);
+    if (layer === undefined) return;
+    const under = this.#shifted.at(-1)?.context.canvas ?? this.#display;
+    under.after(layer.context.canvas);
     const length = this.#columns * this.#rows * 3;
     this.#glow = {
-      context,
-      image: new ImageData(this.#columns, this.#rows),
+      ...layer,
       light: new Float32Array(length),
       across: new Float32Array(length),
     };
     this.#showShifted();
   }
 
-  #showShifted() {
-    const words = this.#shownWords;
+  #rowsOf({ changed, count }: Changes): Rows {
+    let first = Infinity;
+    let last = 0;
+    for (let k = 0; k < count; k += 1) {
+      if (changed[k] < first) first = changed[k];
+      if (changed[k] > last) last = changed[k];
+    }
+    return {
+      top: Math.floor(first / this.#columns),
+      bottom: Math.floor(last / this.#columns) + 1,
+    };
+  }
+
+  #showShifted(rows: Rows = this.#whole) {
     const shown = this.#shown;
-    if (shown === undefined || words === undefined) return;
+    if (shown === undefined) return;
+    const words = new Uint32Array(shown.data.buffer);
     const glow = this.#glow;
     for (const shifted of this.#shifted) {
       const { from } = shifted;
       if (shifted.shines) {
         if (glow === undefined) continue;
-        shine(shown.data, this.#columns, this.#rows, glow, shifted.image.data);
-        glow.context.putImageData(glow.image, 0, 0);
-      } else {
-        for (let at = 0; at < from.length; at += 1) {
-          shifted.words[at] = from[at] < 0 ? 0 : words[from[at]];
-        }
+        shine(shown, rows, glow, shifted);
+        const reach = {
+          top: Math.max(0, rows.top - 1),
+          bottom: Math.min(this.#rows, rows.bottom + 1),
+        };
+        put(glow, reach);
+        put(shifted, reach);
+        continue;
       }
-      shifted.context.putImageData(shifted.image, 0, 0);
+      const { width } = shifted.image;
+      for (let at = rows.top * width; at < rows.bottom * width; at += 1) {
+        shifted.words[at] = from[at] < 0 ? 0 : words[from[at]];
+      }
+      put(shifted, rows);
     }
   }
 
-  show(frame: ImageData | OffscreenCanvas) {
+  show(frame: ImageData | OffscreenCanvas, changes: Changes) {
     let context = this.#context;
     if (context === undefined) {
       const created = this.#display.getContext("2d");
@@ -506,17 +433,17 @@ export class Presenter {
       context = this.#context = created;
     }
     if (frame instanceof ImageData) {
-      if (!this.#covered) context.putImageData(frame, 0, 0);
+      if (changes.count === 0) return true;
+      const rows = this.#rowsOf(changes);
+      if (!this.#covered) put({ context, image: frame }, rows);
       this.#shown = frame;
-      if (this.#shownWords?.buffer !== frame.data.buffer) {
-        this.#shownWords = new Uint32Array(frame.data.buffer);
-      }
-      this.#showShifted();
+      this.#showShifted(rows);
+      this.#cast(changes, rows);
     } else {
       if (!this.#covered) context.drawImage(frame, 0, 0);
       this.#shown = undefined;
+      this.#cast();
     }
-    this.#cast();
     return true;
   }
 
@@ -529,71 +456,63 @@ export class Presenter {
     const created = this.#echo === undefined;
     const recast =
       created || opacity / 100 !== this.#opacity || unlit !== this.#unlitColour;
-    this.#echo ??= this.#createEcho();
-    if (created) this.#readShownBitmap();
+    if (created) {
+      const [columns, rows] = [this.#columns, this.#rows];
+      this.#echo = makeLayer("echo", columns, rows);
+      if (this.#echo === undefined) return;
+      this.#display.parentNode?.append(this.#echo.context.canvas);
+      this.#shown ??= this.#context?.getImageData(0, 0, columns, rows);
+    }
     if (!recast) return;
     this.#opacity = opacity / 100;
     this.#unlitColour = unlit;
     this.#unlit = unlit === undefined ? WHITE : colourRgb(unlit);
+    this.#colours.fill(0);
+    this.#shadows.fill(0);
     this.#cast();
   }
 
-  #readShownBitmap() {
-    const context = this.#context;
-    if (this.#echo === undefined || context === undefined) return;
-    if (this.#shown !== undefined) return;
-    const shown = context.getImageData(0, 0, this.#columns, this.#rows);
-    this.#shown = shown;
-    this.#shownWords = new Uint32Array(shown.data.buffer);
-  }
-
-  #createEcho() {
-    const echo = document.createElement("canvas");
-    echo.className = "echo";
-    echo.width = this.#columns;
-    echo.height = this.#rows;
-    const context = echo.getContext("2d");
-    if (context === null) return undefined;
-    this.#display.parentNode?.append(echo);
-    const shadow = new ImageData(this.#columns, this.#rows);
-    return { context, shadow, words: new Uint32Array(shadow.data.buffer) };
-  }
-
   // A multiply blend would re-blend the whole viewport on every present; `multiplyOverlay` paints the same result.
-  #cast() {
+  #cast(changes?: Changes, rows: Rows = this.#whole) {
     const echo = this.#echo;
     if (echo === undefined) return;
-    const frame = this.#shown;
-    const words = this.#shownWords;
-    if (frame === undefined || words === undefined) {
+    if (this.#shown === undefined) {
       echo.context.clearRect(0, 0, this.#columns, this.#rows);
       return;
     }
-    const pixels = frame.data;
-    const shadow = echo.shadow.data;
-    const shadowWords = echo.words;
-    const unlit = this.#unlit;
-    const factor = this.#factor;
-    const paint = this.#paint;
-    for (let at = 0, i = 0; at < words.length; at += 1, i += 4) {
-      // Frames are mostly runs of one colour, so copying cuts the cast to a tenth.
-      if (at > 0 && words[at] === words[at - 1]) {
-        shadowWords[at] = shadowWords[at - 1];
-        continue;
+    const words = new Uint32Array(this.#shown.data.buffer);
+    const colours = this.#colours;
+    const shadows = this.#shadows;
+    const count = changes?.count ?? words.length;
+    for (let k = 0; k < count; k += 1) {
+      const at = changes === undefined ? k : changes.changed[k];
+      const word = words[at];
+      const slot = Math.imul(word, 0x9e3779b1) >>> SHADOW_SHIFT;
+      if (colours[slot] !== word) {
+        colours[slot] = word;
+        shadows[slot] = this.#shadowOf(word);
       }
-      const strength = (this.#opacity * pixels[i + 3]) / 255;
-      for (let c = 0; c < 3; c += 1) {
-        factor[c] = 1 - strength * darkening(pixels[i + c], unlit[c]);
-      }
-      const alpha = multiplyOverlay(unlit, factor, paint);
-      shadow[i] = paint[0];
-      shadow[i + 1] = paint[1];
-      shadow[i + 2] = paint[2];
-      shadow[i + 3] = alpha * 255;
+      echo.words[at] = shadows[slot];
     }
-    echo.context.putImageData(echo.shadow, 0, 0);
+    put(echo, rows);
+  }
+
+  #shadowOf(word: number) {
+    const unlit = this.#unlit;
+    const strength = (this.#opacity * (word >>> 24)) / 255;
+    const factor = unlit.map((level, c) => {
+      const value = (word >>> (c * 8)) & 255;
+      return 1 - strength * darkening(value, level);
+    }) as Rgb;
+    const paint: Rgb = [0, 0, 0];
+    const alpha = multiplyOverlay(unlit, factor, paint);
+    const bytes = Uint8ClampedArray.of(...paint, alpha * 255);
+    return new Uint32Array(bytes.buffer)[0];
   }
 }
+
+const SHADOWS = 4096;
+const SHADOW_SHIFT = 32 - Math.log2(SHADOWS);
 
 const WHITE: Rgb = [255, 255, 255];
 

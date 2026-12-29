@@ -1,5 +1,6 @@
 import { line } from "./line.ts";
 import {
+  CLEAR_WHITE,
   fixedStep,
   frameLoop,
   pointOn,
@@ -7,7 +8,6 @@ import {
   visibleCells,
   type Point,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const ALPHAS = [0, 140, 199, 255];
@@ -53,9 +53,7 @@ export const silt: Toy = {
     const grains = new Uint8Array(columns * rows);
     const image = context.createImageData(columns, rows);
     const pixels = image.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
-    }
+    new Uint32Array(pixels.buffer).fill(CLEAR_WHITE);
     let count = 0;
     let gravity = 1;
     let tipped = false;
@@ -87,7 +85,6 @@ export const silt: Toy = {
     let shownMin = rows;
     let shownMax = -1;
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const put = (x: number, y: number) => {
       const cx = Math.floor(x);
@@ -362,26 +359,20 @@ export const silt: Toy = {
       pace.restart();
       if (pristine) return false;
       if (now - lastInputAt < TRICKLE_UNTIL_MS) {
-        timer = setTimeout(wake, IDLE_FRAME_MS);
+        loop.wakeIn(IDLE_FRAME_MS);
       } else if (count > 0) {
-        timer = setTimeout(wake, Math.max(0, nextDripAt - now));
+        loop.wakeIn(Math.max(0, nextDripAt - now));
       }
       return false;
     };
 
     const loop = frameLoop(tick);
 
-    const wake = () => {
-      clearTimeout(timer);
-      timer = undefined;
-      loop.wake();
-    };
-
     const touched = () => {
       pristine = false;
       lastInputAt = performance.now();
       nextDripAt = lastInputAt + DRIP_EVERY_MS;
-      wake();
+      loop.wake();
     };
 
     const onDown = (event: PointerEvent) => {
@@ -407,32 +398,25 @@ export const silt: Toy = {
       held = false;
       nextDripAt = performance.now() + DRIP_EVERY_MS;
       if (event.pointerType === "touch") hasPointer = false;
-      wake();
+      loop.wake();
     };
 
     const onLeave = () => {
       hasPointer = false;
-      wake();
+      loop.wake();
     };
 
     const onResize = () => {
       refit = true;
-      wake();
+      loop.wake();
     };
 
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       down: onDown,
       move: onMove,
       lift: onLift,
       leave: onLeave,
       resize: onResize,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      loop.stop();
-      clearTimeout(timer);
-    };
   },
 };

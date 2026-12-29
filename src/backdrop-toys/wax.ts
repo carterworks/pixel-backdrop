@@ -1,4 +1,5 @@
 import {
+  CLEAR_WHITE,
   fixedStep,
   frameLoop,
   cellScale,
@@ -7,7 +8,6 @@ import {
   type CellRect,
   type Point,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const PROTOTYPE_CELL_PX = 8;
@@ -40,10 +40,11 @@ const cellsInGrid = (
   columns: number,
   rows: number,
 ): CellRect => ({
-  left: Math.max(0, Math.floor(visible.left)),
-  top: Math.max(0, Math.floor(visible.top)),
-  right: Math.min(columns, Math.ceil(visible.right)),
-  bottom: Math.min(rows, Math.ceil(visible.bottom)),
+  // `| 0` as a whole number held as a float makes every index a conversion.
+  left: Math.max(0, Math.floor(visible.left)) | 0,
+  top: Math.max(0, Math.floor(visible.top)) | 0,
+  right: Math.min(columns, Math.ceil(visible.right)) | 0,
+  bottom: Math.min(rows, Math.ceil(visible.bottom)) | 0,
 });
 
 export type BlobScratch = { near: Float64Array; far: Float64Array };
@@ -69,9 +70,7 @@ export const wax: Toy = {
     const field = new Float32Array(columns * rows);
     const image = context.createImageData(columns, rows);
     const pixels = image.data;
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
-    }
+    new Uint32Array(pixels.buffer).fill(CLEAR_WHITE);
     const pointer: Point = { x: 0, y: 0 };
     const pressAt: Point = { x: 0, y: 0 };
     let hovering = false;
@@ -223,7 +222,8 @@ export const wax: Toy = {
           i < y * columns + box.right;
           i += 1
         ) {
-          pixels[i * 4 + 3] = field[i] * 255;
+          const value = field[i];
+          pixels[i * 4 + 3] = value === 0 ? 0 : value === 1 ? 255 : value * 255;
         }
       }
       context.putImageData(image, 0, 0);
@@ -281,19 +281,13 @@ export const wax: Toy = {
     };
 
     spawn();
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       move: onMove,
       down: onDown,
       lift: onLift,
       leave: onLeave,
       resize: onResize,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      loop.stop();
-    };
   },
 };
 
@@ -305,10 +299,8 @@ export function renderBlobs(
   { near, far }: BlobScratch,
   field: Float32Array,
 ) {
-  const left = Math.max(0, Math.floor(visible.left));
-  const right = Math.min(columns, Math.ceil(visible.right));
-  const top = Math.max(0, Math.floor(visible.top));
-  const bottom = Math.ceil(visible.bottom);
+  const rows = field.length / columns;
+  const { left, top, right, bottom } = cellsInGrid(visible, columns, rows);
   const lw = Math.ceil((right - left) / FAR_STRIDE) + 2;
   const lh = Math.ceil((bottom - top) / FAR_STRIDE) + 2;
   for (let y = top; y < bottom; y += 1) {
@@ -319,12 +311,13 @@ export function renderBlobs(
   for (const blob of blobs) {
     const strength = blob.r * blob.r;
     const radius = blob.r * Math.sqrt(1 / TAIL);
-    const x0 = Math.max(left, Math.floor(blob.x - radius));
-    const x1 = Math.min(right, Math.ceil(blob.x + radius));
-    const y0 = Math.max(top, Math.floor(blob.y - radius));
-    const y1 = Math.min(bottom, Math.ceil(blob.y + radius));
+    const y0 = Math.max(top, Math.floor(blob.y - radius)) | 0;
+    const y1 = Math.min(bottom, Math.ceil(blob.y + radius)) | 0;
     for (let y = y0; y < y1; y += 1) {
       const dy = y + 0.5 - blob.y;
+      const half = Math.sqrt(Math.max(0, radius * radius - dy * dy));
+      const x0 = Math.max(left, Math.floor(blob.x - half - 0.5)) | 0;
+      const x1 = Math.min(right, Math.ceil(blob.x + half + 0.5)) | 0;
       for (let x = x0; x < x1; x += 1) {
         const dx = x + 0.5 - blob.x;
         const reach = strength / (dx * dx + dy * dy + 0.5);
@@ -341,17 +334,24 @@ export function renderBlobs(
     }
   }
 
+  // The most the smooth rest can add, which leaves most cells already decided.
+  const most = blobs.length * TAIL * 1.001;
   for (let y = top; y < bottom; y += 1) {
     const v = (y - top) / FAR_STRIDE;
     const j = v | 0;
     const fy = v - j;
     for (let x = left; x < right; x += 1) {
+      const close = near[y * columns + x];
+      if (close + most <= 0.5 || close >= 1) {
+        field[y * columns + x] = close >= 1 ? 1 : 0;
+        continue;
+      }
       const u = (x - left) / FAR_STRIDE;
       const i = u | 0;
       const fx = u - i;
       const at = j * lw + i;
       const sum =
-        near[y * columns + x] +
+        close +
         (far[at] * (1 - fx) + far[at + 1] * fx) * (1 - fy) +
         (far[at + lw] * (1 - fx) + far[at + lw + 1] * fx) * fy;
       field[y * columns + x] =

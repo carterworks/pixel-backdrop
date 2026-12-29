@@ -2,13 +2,13 @@ import { mulberry32 } from "../lib/backdrop-noise.ts";
 import { clamp } from "../lib/clamp.ts";
 import { line } from "./line.ts";
 import {
+  easeOff,
   fixedStep,
   frameLoop,
   pointOn,
   visibleCells,
   type Point,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 // Land in 10° cells, from 90°N and 180°W.
@@ -76,6 +76,7 @@ export const planet: Toy = {
     let cx = 0;
     let cy = 0;
     let radius = 1;
+    let rim: Point[] = [];
     const fit = () => {
       const { right, bottom, left, top } = visibleCells(canvas);
       const across = right - left;
@@ -85,6 +86,12 @@ export const planet: Toy = {
       cx = right - 0.46 * size;
       cy = bottom + (0.42 - 0.88 * portrait) * size;
       radius = 1.15 * size;
+      rim = [];
+      for (let turn = Math.PI; turn < 2 * Math.PI; turn += 0.6 / radius) {
+        if (Math.round(turn * radius) % 2 !== 0) continue;
+        const x = cx + Math.cos(turn) * radius;
+        rim.push({ x, y: cy + Math.sin(turn) * radius });
+      }
     };
     fit();
 
@@ -98,22 +105,25 @@ export const planet: Toy = {
     let dragX = 0;
     let movedAt = 0;
 
-    let px = 0;
-    let py = 0;
-    let pz = 0;
+    const tiltSin = Math.sin(TILT);
+    const tiltCos = Math.cos(TILT);
+    // Fields, as a number that closures share is boxed anew on every write.
+    const turned = { sin: 0, cos: 1 };
+    const seen = { x: 0, y: 0, depth: 0 };
     const project = (at: number, lift: number) => {
+      const { sin, cos } = turned;
       const x = points[at] * lift;
       const y = points[at + 1] * lift;
       const z = points[at + 2] * lift;
-      const turnedZ = x * Math.sin(angle) + z * Math.cos(angle);
-      px = cx + (x * Math.cos(angle) - z * Math.sin(angle)) * radius;
-      py = cy - (y * Math.cos(TILT) - turnedZ * Math.sin(TILT)) * radius;
-      pz = y * Math.sin(TILT) + turnedZ * Math.cos(TILT);
+      const turnedZ = x * sin + z * cos;
+      seen.x = cx + (x * cos - z * sin) * radius;
+      seen.y = cy - (y * tiltCos - turnedZ * tiltSin) * radius;
+      seen.depth = y * tiltSin + turnedZ * tiltCos;
     };
 
-    const plot = (x: number, y: number, level: number) => {
-      x = Math.round(x);
-      y = Math.round(y);
+    const plot = (px: number, py: number, level: number) => {
+      const x = Math.round(px) | 0;
+      const y = Math.round(py) | 0;
       if (x < 0 || y < 0 || x >= width || y >= height) return;
       const i = (y * width + x) * 4;
       const opacity = level * 255;
@@ -132,23 +142,22 @@ export const planet: Toy = {
 
     const draw = () => {
       pixels.fill(0);
+      turned.sin = Math.sin(angle);
+      turned.cos = Math.cos(angle);
       for (let at = 0; at < points.length; at += 3) {
         project(at, 1);
-        if (pz > 0.05) plot(px, py, 0.16 + pz * 0.22);
+        const { x, y, depth } = seen;
+        if (depth > 0.05) plot(x, y, 0.16 + depth * 0.22);
       }
-      for (let turn = Math.PI; turn < 2 * Math.PI; turn += 0.6 / radius) {
-        if (Math.round(turn * radius) % 2 === 0) {
-          plot(cx + Math.cos(turn) * radius, cy + Math.sin(turn) * radius, 0.3);
-        }
-      }
+      for (const { x, y } of rim) plot(x, y, 0.3);
       for (const at of cities) {
         project(at, 1);
-        if (pz < 0.1) continue;
-        base.x = Math.round(px);
-        base.y = Math.round(py);
+        if (seen.depth < 0.1) continue;
+        base.x = Math.round(seen.x);
+        base.y = Math.round(seen.y);
         project(at, SPIRE);
-        tip.x = Math.round(px);
-        tip.y = Math.round(py);
+        tip.x = Math.round(seen.x);
+        tip.y = Math.round(seen.y);
         spireLength = Math.max(
           1,
           Math.abs(tip.x - base.x),
@@ -159,13 +168,10 @@ export const planet: Toy = {
       context.putImageData(image, 0, 0);
     };
 
-    const drift = () => {
-      if (held) return 0;
-      const easing = (now - touchedAt - DRIFT_MS) / EASE_OUT_MS;
-      if (easing >= 1) return 0;
-      if (easing <= 0) return DRIFT * direction;
-      return ((DRIFT * direction) / 2) * (1 + Math.cos(Math.PI * easing));
-    };
+    const drift = () =>
+      held
+        ? 0
+        : DRIFT * direction * easeOff(now - touchedAt, DRIFT_MS, EASE_OUT_MS);
 
     const coast = () => {
       const target = drift();
@@ -175,7 +181,7 @@ export const planet: Toy = {
     };
     const pace = fixedStep(STEP_MS, MAX_CATCH_UP_MS);
 
-    const { wake, stop } = frameLoop((time) => {
+    const loop = frameLoop((time) => {
       now = time;
       if (held && now - movedAt > FLING_MS) speed = 0;
       if (!dragging) pace.advance(now, coast);
@@ -203,7 +209,7 @@ export const planet: Toy = {
       speed += (turn / Math.max(1, now - movedAt) - speed) * 0.5;
       dragX = x;
       movedAt = now;
-      wake();
+      loop.wake();
     };
 
     const onLift = () => {
@@ -212,25 +218,19 @@ export const planet: Toy = {
       touchedAt = performance.now();
       if (speed !== 0) direction = Math.sign(speed);
       if (touchedAt - movedAt > FLING_MS) speed = 0;
-      wake();
+      loop.wake();
     };
 
     const onResize = () => {
       fit();
-      wake();
+      loop.wake();
     };
 
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       down: onDown,
       move: onMove,
       lift: onLift,
       resize: onResize,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      stop();
-    };
   },
 };
