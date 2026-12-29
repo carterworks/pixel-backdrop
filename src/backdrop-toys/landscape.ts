@@ -33,8 +33,8 @@ function still(id: string, label: string, colors: string[], scene: Scene): Toy {
         if (columns === 0 || rows === 0) return;
         const { cells } = scene(seed, columns, rows, canvas.width / TUNED_GRID);
         const image = context.createImageData(columns, rows);
+        image.data.fill(255);
         cells.forEach((value, i) => {
-          image.data.fill(255, i * 4, i * 4 + 3);
           image.data[i * 4 + 3] = value * 255;
         });
         context.putImageData(image, left, top);

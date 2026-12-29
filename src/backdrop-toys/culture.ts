@@ -8,7 +8,6 @@ import {
   type CellRect,
   type Point,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const GALLERY_COLUMNS = 240;
@@ -80,24 +79,16 @@ export const culture: Toy = {
     let hovering = false;
     let hover = -1;
 
-    let liveLeft = columns;
-    let liveTop = rows;
-    let liveRight = -1;
-    let liveBottom = -1;
-    let trailLeft = columns;
-    let trailTop = rows;
-    let trailRight = -1;
-    let trailBottom = -1;
-    let dirtyLeft = 0;
-    let dirtyTop = 0;
-    let dirtyRight = columns - 1;
-    let dirtyBottom = rows - 1;
+    const nowhere = () => ({ left: columns, top: rows, right: -1, bottom: -1 });
+    let live = nowhere();
+    let trailing = nowhere();
+    let dirty = nowhere();
 
-    const markDirty = (x: number, y: number) => {
-      dirtyLeft = Math.min(dirtyLeft, x);
-      dirtyTop = Math.min(dirtyTop, y);
-      dirtyRight = Math.max(dirtyRight, x);
-      dirtyBottom = Math.max(dirtyBottom, y);
+    const grow = (box: CellRect, x: number, y: number) => {
+      if (x < box.left) box.left = x;
+      if (y < box.top) box.top = y;
+      if (x > box.right) box.right = x;
+      if (y > box.bottom) box.bottom = y;
     };
 
     const inRegion = (x: number, y: number) =>
@@ -111,10 +102,7 @@ export const culture: Toy = {
       y = Math.round(y);
       if (inRegion(x, y)) {
         cells[y * columns + x] = 1;
-        liveLeft = Math.min(liveLeft, x);
-        liveTop = Math.min(liveTop, y);
-        liveRight = Math.max(liveRight, x);
-        liveBottom = Math.max(liveBottom, y);
+        grow(live, x, y);
       }
     };
 
@@ -131,10 +119,7 @@ export const culture: Toy = {
           if (!inRegion(x, y)) cells[y * columns + x] = 0;
         }
       }
-      dirtyLeft = 0;
-      dirtyTop = 0;
-      dirtyRight = columns - 1;
-      dirtyBottom = rows - 1;
+      dirty = { left: 0, top: 0, right: columns - 1, bottom: rows - 1 };
     };
 
     const spore = () => {
@@ -153,14 +138,11 @@ export const culture: Toy = {
 
     const generation = () => {
       population = 0;
-      const left = Math.max(liveLeft - 1, regionLeft);
-      const top = Math.max(liveTop - 1, regionTop);
-      const right = Math.min(liveRight + 1, regionRight);
-      const bottom = Math.min(liveBottom + 1, regionBottom);
-      liveLeft = columns;
-      liveTop = rows;
-      liveRight = -1;
-      liveBottom = -1;
+      const left = Math.max(live.left - 1, regionLeft);
+      const top = Math.max(live.top - 1, regionTop);
+      const right = Math.min(live.right + 1, regionRight);
+      const bottom = Math.min(live.bottom + 1, regionBottom);
+      live = nowhere();
       for (let y = top; y <= bottom; y += 1) {
         for (let x = left; x <= right; x += 1) {
           const i = y * columns + x;
@@ -182,10 +164,7 @@ export const culture: Toy = {
           if (!(cells[i] ? n === 2 || n === 3 : n === 3)) continue;
           next[i] = 1;
           population += 1;
-          liveLeft = Math.min(liveLeft, x);
-          liveTop = Math.min(liveTop, y);
-          liveRight = Math.max(liveRight, x);
-          liveBottom = Math.max(liveBottom, y);
+          grow(live, x, y);
         }
       }
       [cells, next] = [next, cells];
@@ -241,14 +220,11 @@ export const culture: Toy = {
       }
 
       fading = false;
-      const left = Math.min(trailLeft, liveLeft);
-      const top = Math.min(trailTop, liveTop);
-      const right = Math.max(trailRight, liveRight);
-      const bottom = Math.max(trailBottom, liveBottom);
-      trailLeft = columns;
-      trailTop = rows;
-      trailRight = -1;
-      trailBottom = -1;
+      const left = Math.min(trailing.left, live.left);
+      const top = Math.min(trailing.top, live.top);
+      const right = Math.max(trailing.right, live.right);
+      const bottom = Math.max(trailing.bottom, live.bottom);
+      trailing = nowhere();
       for (let y = top; y <= bottom; y += 1) {
         for (let x = left; x <= right; x += 1) {
           const i = y * columns + x;
@@ -257,17 +233,12 @@ export const culture: Toy = {
             trail[i] = trail[i] > TRAIL_FLOOR ? trail[i] * TRAIL_DECAY : 0;
             fading = true;
           }
-          if (trail[i] > 0) {
-            trailLeft = Math.min(trailLeft, x);
-            trailTop = Math.min(trailTop, y);
-            trailRight = Math.max(trailRight, x);
-            trailBottom = Math.max(trailBottom, y);
-          }
+          if (trail[i] > 0) grow(trailing, x, y);
         }
       }
       if (left <= right && top <= bottom) {
-        markDirty(left, top);
-        markDirty(right, bottom);
+        grow(dirty, left, top);
+        grow(dirty, right, bottom);
       }
     };
 
@@ -285,12 +256,14 @@ export const culture: Toy = {
     const draw = () => {
       const shown = cursor();
       if (shown !== hover) {
-        if (hover >= 0) markDirty(hover % columns, Math.floor(hover / columns));
-        if (shown >= 0) markDirty(shown % columns, Math.floor(shown / columns));
+        for (const i of [hover, shown]) {
+          if (i >= 0) grow(dirty, i % columns, Math.floor(i / columns));
+        }
         hover = shown;
       }
-      for (let y = dirtyTop; y <= dirtyBottom; y += 1) {
-        for (let x = dirtyLeft; x <= dirtyRight; x += 1) {
+      const { left, top, right, bottom } = dirty;
+      for (let y = top; y <= bottom; y += 1) {
+        for (let x = left; x <= right; x += 1) {
           const i = y * columns + x;
           let level = 0;
           if (cells[i]) level = 1;
@@ -299,10 +272,7 @@ export const culture: Toy = {
           pixels[i * 4 + 3] = level * 255;
         }
       }
-      dirtyLeft = columns;
-      dirtyTop = rows;
-      dirtyRight = -1;
-      dirtyBottom = -1;
+      dirty = nowhere();
       context.putImageData(image, 0, 0);
     };
 
@@ -314,11 +284,11 @@ export const culture: Toy = {
       return going;
     };
 
-    const { wake, stop } = frameLoop(tick);
+    const loop = frameLoop(tick);
 
     const touched = () => {
       lastInputAt = time;
-      wake();
+      loop.wake();
     };
 
     const onMove = (event: PointerEvent) => {
@@ -342,32 +312,26 @@ export const culture: Toy = {
     const onLift = (event: PointerEvent) => {
       held = false;
       if (event.pointerType === "touch") hasPointer = false;
-      wake();
+      loop.wake();
     };
 
     const onLeave = () => {
       hasPointer = false;
-      wake();
+      loop.wake();
     };
 
     const onResize = () => {
       fit();
-      wake();
+      loop.wake();
     };
 
     fit();
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       move: onMove,
       down: onDown,
       lift: onLift,
       leave: onLeave,
       resize: onResize,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      stop();
-    };
   },
 };

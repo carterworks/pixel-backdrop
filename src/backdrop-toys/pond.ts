@@ -6,7 +6,6 @@ import {
   visibleCells,
   type Point,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const REFERENCE_CELLS = 64;
@@ -24,6 +23,12 @@ const DRAG = { radius: 1.6, amount: -0.45, spacing: 1.5 };
 const TAP_MS = 300;
 const TAP_SLOP = 1.5;
 const SHADES = 6;
+const SHADE_WORDS = Uint32Array.from({ length: SHADES + 1 }, (_, shade) => {
+  const white = shade > 0 ? 255 : 0;
+  const alpha = (shade * 255) / SHADES;
+  const bytes = Uint8ClampedArray.of(white, white, white, alpha);
+  return new Uint32Array(bytes.buffer)[0];
+});
 const FRAME_MS = 1000 / 60;
 const MAX_ADVANCE_MS = 100;
 
@@ -39,17 +44,17 @@ export const pond: Toy = {
     const scale = width / REFERENCE_CELLS;
     const damping = DAMPING_PER_FRAME ** (1 / scale);
     const image = context.createImageData(width, rows);
-    const pixels = image.data;
+    const words = new Uint32Array(image.data.buffer);
     const pace = fixedStep(FRAME_MS / scale, MAX_ADVANCE_MS);
-    let peak = 0;
     let steps = 0;
     // Outside this box both buffers are exactly zero, so the wave and the paint skip it.
     let minX = width;
     let maxX = -1;
     let minY = rows;
     let maxY = -1;
-    let heights = new Float32Array(width * rows);
-    let previous = new Float32Array(width * rows);
+    // Single precision held as doubles, as converting on every read costs more than the wave.
+    let heights = new Float64Array(width * rows);
+    let previous = new Float64Array(width * rows);
     let tap: (Point & { at: number }) | undefined;
     const seen: Point = { x: 0, y: 0 };
     let hasSeen = false;
@@ -60,14 +65,14 @@ export const pond: Toy = {
     let flat = true;
     let lit = true;
     let visible = visibleCells(canvas);
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const poke = (x: number, y: number, radius: number, amount: number) => {
       const reach = Math.ceil(radius);
-      minX = Math.max(1, Math.min(minX, Math.round(x) - reach));
-      maxX = Math.min(width - 2, Math.max(maxX, Math.round(x) + reach));
-      minY = Math.max(1, Math.min(minY, Math.round(y) - reach));
-      maxY = Math.min(rows - 2, Math.max(maxY, Math.round(y) + reach));
+      // Whole numbers held as floats would make every index in `wave` a conversion.
+      minX = Math.max(1, Math.min(minX, Math.round(x) - reach)) | 0;
+      maxX = Math.min(width - 2, Math.max(maxX, Math.round(x) + reach)) | 0;
+      minY = Math.max(1, Math.min(minY, Math.round(y) - reach)) | 0;
+      maxY = Math.min(rows - 2, Math.max(maxY, Math.round(y) + reach)) | 0;
       flat = false;
       for (let dy = -reach; dy <= reach; dy += 1) {
         for (let dx = -reach; dx <= reach; dx += 1) {
@@ -76,8 +81,10 @@ export const pond: Toy = {
           const distance = Math.hypot(dx, dy);
           if (cx < 1 || cy < 1 || cx >= width - 1 || cy >= rows - 1) continue;
           if (distance > radius) continue;
-          heights[cy * width + cx] +=
+          const push =
             amount * (Math.cos((distance / radius) * Math.PI) * 0.5 + 0.5);
+          const i = cy * width + cx;
+          heights[i] = Math.fround(heights[i] + push);
         }
       }
     };
@@ -109,30 +116,28 @@ export const pond: Toy = {
       maxX = Math.min(width - 2, maxX + 1);
       minY = Math.max(1, minY - 1);
       maxY = Math.min(rows - 2, maxY + 1);
-      let peak = 0;
+      const now = heights;
+      const next = previous;
+      let moving = false;
       for (let y = minY; y <= maxY; y += 1) {
-        for (let x = minX, i = y * width + minX; x <= maxX; x += 1, i += 1) {
-          const value =
-            ((heights[i - 1] +
-              heights[i + 1] +
-              heights[i - width] +
-              heights[i + width]) *
-              0.5 -
-              previous[i]) *
-            damping;
-          previous[i] = value;
-          peak = Math.max(peak, Math.abs(value));
+        const end = y * width + maxX;
+        for (let i = y * width + minX; i <= end; i += 1) {
+          const around =
+            now[i - 1] + now[i + 1] + now[i - width] + now[i + width];
+          const value = (around * 0.5 - next[i]) * damping;
+          next[i] = Math.fround(value);
+          if (!moving && (value >= FLAT || value <= -FLAT)) moving = true;
         }
       }
-      const swap = heights;
-      heights = previous;
-      previous = swap;
-      return peak;
+      flat = !moving;
+      heights = next;
+      previous = now;
+      steps += 1;
     };
 
     const paint = () => {
-      const left = Math.max(1, minX - 1);
-      const right = Math.min(width - 2, maxX + 1);
+      const left = Math.max(1, minX - 1) | 0;
+      const right = Math.min(width - 2, maxX + 1) | 0;
       for (
         let y = Math.max(1, minY - 1);
         y <= Math.min(rows - 2, maxY + 1);
@@ -141,10 +146,7 @@ export const pond: Toy = {
         for (let x = left, i = y * width + left; x <= right; x += 1, i += 1) {
           const slope = heights[i - 1 - width] - heights[i + 1 + width];
           const level = clamp(slope * 0.9 + Math.abs(heights[i]) * 0.25, 0, 1);
-          const shade = Math.round(level * SHADES);
-          const p = i * 4;
-          pixels[p] = pixels[p + 1] = pixels[p + 2] = shade > 0 ? 255 : 0;
-          pixels[p + 3] = (shade * 255) / SHADES;
+          words[i] = SHADE_WORDS[(level * SHADES + 0.5) | 0];
         }
       }
       context.putImageData(image, 0, 0);
@@ -153,11 +155,6 @@ export const pond: Toy = {
 
     const rainFrom = () => Math.max(lastInputAt, arrivedAt) + RAIN_AFTER_MS;
     const rainUntil = () => Math.max(lastInputAt, arrivedAt) + RAIN_UNTIL_MS;
-
-    const stepWave = () => {
-      peak = wave();
-      steps += 1;
-    };
 
     const draw = (now: number) => {
       if (now > rainFrom() && now < rainUntil() && now > nextRain) {
@@ -177,8 +174,7 @@ export const pond: Toy = {
 
       const dirty = maxX >= 0;
       steps = 0;
-      pace.advance(now, stepWave);
-      if (steps > 0) flat = peak < FLAT;
+      pace.advance(now, wave);
 
       if (!flat) {
         if (steps > 0) paint();
@@ -192,7 +188,7 @@ export const pond: Toy = {
       minY = rows;
       maxX = maxY = -1;
       if (lit) {
-        pixels.fill(0);
+        words.fill(0);
         context.putImageData(image, 0, 0);
         lit = false;
       }
@@ -206,18 +202,12 @@ export const pond: Toy = {
     const sleep = (now: number) => {
       const due = Math.max(rainFrom(), nextRain, now);
       if (due >= rainUntil()) return;
-      timer = setTimeout(wake, Math.max(1, due - now));
-    };
-
-    const wake = () => {
-      clearTimeout(timer);
-      timer = undefined;
-      loop.wake();
+      loop.wakeIn(Math.max(1, due - now));
     };
 
     const touched = () => {
       lastInputAt = performance.now();
-      wake();
+      loop.wake();
     };
 
     const onDown = (event: PointerEvent) => {
@@ -267,19 +257,12 @@ export const pond: Toy = {
       visible = visibleCells(canvas);
     };
 
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       down: onDown,
       move: onMove,
       lift: onLift,
       leave: onLeave,
       resize: onResize,
     });
-    wake();
-
-    return () => {
-      unlisten();
-      loop.stop();
-      clearTimeout(timer);
-    };
   },
 };

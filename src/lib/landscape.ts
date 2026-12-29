@@ -71,9 +71,17 @@ export function crags(
   const cells = new Float32Array(columns * rows);
   const noise = makeNoise2D(seed);
   const jitter = mulberry32(seed);
-  const rock = (x: number, y: number) =>
-    ridged(noise, x / (25 * scale), y / (25 * scale), 5) +
-    2 * ridged(noise, x / (70 * scale) + 50, y / (70 * scale), 2);
+  // Kept, as the slope of each cell asks for its four neighbours.
+  const heights = new Float64Array((columns + 2) * (rows + 2)).fill(NaN);
+  const rock = (x: number, y: number) => {
+    const at = (y + 1) * (columns + 2) + x + 1;
+    if (Number.isNaN(heights[at])) {
+      heights[at] =
+        ridged(noise, x / (25 * scale), y / (25 * scale), 5) +
+        2 * ridged(noise, x / (70 * scale) + 50, y / (70 * scale), 2);
+    }
+    return heights[at];
+  };
   for (let x = 0; x < columns; x += 1) {
     const top =
       rows -

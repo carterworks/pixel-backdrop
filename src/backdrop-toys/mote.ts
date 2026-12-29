@@ -8,7 +8,6 @@ import {
   type CellRect,
   type Point,
   type Toy,
-  listen,
 } from "./toy.ts";
 
 const STAND = [
@@ -272,8 +271,7 @@ export const mote: Toy = {
         if (
           c.y >= ground - 1 &&
           c.patience > 0 &&
-          (!crumb ||
-            Math.abs(c.x - critter.x) < Math.abs(crumb.x - critter.x))
+          (!crumb || Math.abs(c.x - critter.x) < Math.abs(crumb.x - critter.x))
         ) {
           crumb = c;
         }
@@ -285,8 +283,7 @@ export const mote: Toy = {
         Math.abs(target - critter.x) > ARRIVE_DISTANCE
       ) {
         critter.face = Math.sign(target - critter.x);
-        critter.x +=
-          critter.face * (critter.happy > 0 || crumb ? 0.28 : 0.18);
+        critter.x += critter.face * (critter.happy > 0 || crumb ? 0.28 : 0.18);
         critter.walk += 1;
       } else {
         critter.walk = 0;
@@ -428,18 +425,12 @@ export const mote: Toy = {
     };
 
     layout();
-    const unlisten = listen(canvas, {
+    return loop.run(canvas, {
       move: onMove,
       down: onDown,
       lift: onLift,
       leave: onLeave,
       resize: onResize,
     });
-    loop.wake();
-
-    return () => {
-      unlisten();
-      loop.stop();
-    };
   },
 };
