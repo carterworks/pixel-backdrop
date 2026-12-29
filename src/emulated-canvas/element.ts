@@ -6,22 +6,12 @@ import {
 } from "../lib/backdrop-noise.ts";
 import { Pipeline } from "./pipeline.ts";
 import { type PixelShape, Presenter, SHAPES } from "./presenter.ts";
-import type { Pace, ShaderFrame } from "./shader.ts";
+import { type Pace, redoAll, type ShaderFrame } from "./shader.ts";
 import { ghost } from "./shaders/ghost.ts";
 import { noise } from "./shaders/noise.ts";
 import { palette } from "./shaders/palette.ts";
 
 export { SHAPES, type PixelShape } from "./presenter.ts";
-
-function getInnerContext(
-  canvas: OffscreenCanvas,
-  contextId: OffscreenRenderingContextId,
-  options?: unknown,
-) {
-  return (
-    canvas.getContext as (id: string, options?: unknown) => object | null
-  ).call(canvas, contextId, options);
-}
 
 const SHADERS = [noise, palette, ghost];
 
@@ -83,9 +73,9 @@ export class EmulatedCanvas extends HTMLElement {
   #presenter?: Presenter;
   #readback?: OffscreenCanvasRenderingContext2D | null;
   #watched?: OffscreenCanvasRenderingContext2D;
-  #source?: ImageData;
   #output?: ImageData;
   #drawn = false;
+  #stale = true;
   #presentQueued = false;
   #presentedFrameAt = -Infinity;
   #drewAt = -Infinity;
@@ -94,12 +84,15 @@ export class EmulatedCanvas extends HTMLElement {
     width: 0,
     height: 0,
     elapsedMs: 0,
+    source: new Uint32Array(0),
+    changed: new Uint32Array(0),
+    count: 0,
   };
   #presentedAt?: number;
   #nextFrame?: number;
   #idleTimer?: number;
   #shownImage = false;
-  #dissolveFrom?: Uint8ClampedArray;
+  #dissolveFrom?: Uint32Array;
   #dissolveStart?: number;
   #threshold = new Float32Array(0);
   #dissolving = false;
@@ -114,6 +107,7 @@ export class EmulatedCanvas extends HTMLElement {
     else {
       this.#configure();
       this.#pipeline.configure();
+      this.#stale = true;
     }
     this.#requestPresent();
   }
@@ -128,10 +122,8 @@ export class EmulatedCanvas extends HTMLElement {
     options?: unknown,
   ): object | null;
   getContext(contextId: OffscreenRenderingContextId, options?: unknown) {
-    const context = getInnerContext(this.#bitmap(), contextId, options);
-    if (contextId === "2d" && context !== null) {
-      this.#watch(context as OffscreenCanvasRenderingContext2D);
-    }
+    const context = this.#bitmap().getContext(contextId as "2d", options!);
+    if (contextId === "2d" && context !== null) this.#watch(context);
     return context;
   }
 
@@ -151,22 +143,20 @@ export class EmulatedCanvas extends HTMLElement {
 
   transition() {
     if (this.#presentedAt === undefined) return;
-    const shown = this.#shownImage
-      ? this.#output?.data
-      : this.#read(this.#bitmap())?.data;
+    const shown = this.#shownImage ? this.#output : this.#read(this.#bitmap());
     if (shown === undefined) return;
-    if (this.#dissolveFrom?.length !== shown.length) {
-      this.#dissolveFrom = new Uint8ClampedArray(shown.length);
+    this.#dissolveFrom = wordsOf(shown).slice();
+    if (this.#threshold.length !== this.#dissolveFrom.length) {
       this.#threshold = dissolveThreshold(this.width, this.height);
     }
-    this.#dissolveFrom.set(shown);
     this.#dissolveStart = undefined;
-    this.#dissolving = true;
+    this.#dissolving = this.#stale = true;
     this.#requestPresent();
   }
 
   reset() {
     this.#pipeline.reset();
+    this.#stale = true;
     this.#dissolving = false;
   }
 
@@ -204,14 +194,30 @@ export class EmulatedCanvas extends HTMLElement {
       image.width === this.width &&
       image.height === this.height;
     // The passes get these pixels directly, sparing a read-back.
-    if (whole) {
-      this.#source = this.#fit(this.#source, image);
-      this.#source.data.set(image.data);
-    }
+    if (whole) this.#take(image);
     this.#drawn = !whole;
     this.#drewAt = performance.now();
     this.#requestPresent();
   };
+
+  #take(image: ImageData) {
+    const words = wordsOf(image);
+    const frame = this.#frame;
+    this.#stale ||= frame.count > 0 || frame.source.length !== words.length;
+    if (this.#stale) {
+      if (frame.source.length === words.length) frame.source.set(words);
+      else frame.source = words.slice();
+      return;
+    }
+    const { source, changed } = frame;
+    let count = 0;
+    for (let at = 0; at < words.length; at += 1) {
+      if (words[at] === source[at]) continue;
+      source[at] = words[at];
+      changed[count++] = at;
+    }
+    frame.count = count;
+  }
 
   #requestPresent() {
     if (this.#presentQueued || !this.#presents()) return;
@@ -265,11 +271,14 @@ export class EmulatedCanvas extends HTMLElement {
   #initialize() {
     if (this.#presenter !== undefined) return;
     const { width, height } = this.#bitmap();
-    this.#presenter = new Presenter(
-      this.attachShadow({ mode: "closed" }),
-      width,
-      height,
-    );
+    const root = this.attachShadow({ mode: "closed" });
+    this.#presenter = new Presenter(root, width, height);
+    // The browser hands a canvas it lost back blank.
+    const repaint = () => {
+      this.#stale = true;
+      this.#requestPresent();
+    };
+    root.addEventListener("contextrestored", repaint, { capture: true });
     this.#configure();
   }
 
@@ -293,18 +302,7 @@ export class EmulatedCanvas extends HTMLElement {
     });
   }
 
-  #integer(
-    name:
-      | "width"
-      | "height"
-      | "scale"
-      | "gap"
-      | "shadow"
-      | "shadowX"
-      | "shadowY",
-    fallback: number,
-    min: number,
-  ) {
+  #integer(name: string, fallback: number, min: number) {
     const parsed = Number.parseInt(this.dataset[name] ?? "");
     return Number.isFinite(parsed) && parsed >= min ? parsed : fallback;
   }
@@ -326,20 +324,24 @@ export class EmulatedCanvas extends HTMLElement {
       active || presenter.needsPixels ? this.#pixels(innerCanvas) : undefined;
     const pace =
       active && image !== undefined
-        ? this.#pipeline.apply(image.data, frame, now - this.#drewAt)
+        ? this.#pipeline.apply(wordsOf(image), frame, now - this.#drewAt)
         : "still";
 
     const dissolving =
       this.#dissolving &&
       (image ??= this.#pixels(innerCanvas)) !== undefined &&
-      this.#dissolve(image.data, now);
+      this.#dissolve(wordsOf(image), now);
 
     this.#shownImage = image !== undefined;
-    if (!presenter.show(image ?? innerCanvas)) return "still";
+    // Even what the passes left alone, as the screen may hold a dissolve, or nothing.
+    if (this.#stale && image !== undefined) redoAll(frame);
+    if (!presenter.show(image ?? innerCanvas, frame)) return "still";
+    frame.count = 0;
+    this.#stale = dissolving || image === undefined;
     return dissolving ? "active" : pace;
   }
 
-  #dissolve(pixels: Uint8ClampedArray, now: number) {
+  #dissolve(words: Uint32Array, now: number) {
     const from = this.#dissolveFrom!;
     this.#dissolveStart ??= now;
     const progress = (now - this.#dissolveStart) / DISSOLVE_MS;
@@ -348,33 +350,32 @@ export class EmulatedCanvas extends HTMLElement {
       return false;
     }
     const threshold = this.#threshold;
-    for (let cell = 0, i = 0; cell < threshold.length; cell += 1, i += 4) {
-      if (threshold[cell] >= progress) {
-        pixels[i] = from[i];
-        pixels[i + 1] = from[i + 1];
-        pixels[i + 2] = from[i + 2];
-        pixels[i + 3] = from[i + 3];
-      }
+    for (let at = 0; at < threshold.length; at += 1) {
+      if (threshold[at] >= progress) words[at] = from[at];
     }
     return true;
   }
 
   #pixels(innerCanvas: OffscreenCanvas) {
-    if (this.#drawn || this.#source === undefined) {
+    if (this.#drawn || this.#frame.source.length === 0) {
+      const image = this.#read(innerCanvas);
+      if (image === undefined) return undefined;
       this.#drawn = false;
-      this.#source = this.#read(innerCanvas);
+      this.#take(image);
     }
-    const source = this.#source;
-    if (source === undefined) return undefined;
-    const output = (this.#output = this.#fit(this.#output, source));
-    output.data.set(source.data);
-    return output;
-  }
-
-  #fit(image: ImageData | undefined, like: ImageData) {
-    return image?.width === like.width && image.height === like.height
-      ? image
-      : new ImageData(like.width, like.height);
+    const frame = this.#frame;
+    const { width, height } = innerCanvas;
+    if (this.#output?.width !== width || this.#output.height !== height) {
+      this.#output = new ImageData(width, height);
+      this.#stale = true;
+    }
+    if (this.#stale) redoAll(frame);
+    const words = wordsOf(this.#output);
+    const { source, changed, count } = frame;
+    if (count === words.length) words.set(source);
+    else
+      for (let k = 0; k < count; k += 1) words[changed[k]] = source[changed[k]];
+    return this.#output;
   }
 
   // Read back through a CPU canvas: the context may not be 2D, and reading a GPU-backed one could force it off the GPU.
@@ -394,6 +395,12 @@ export class EmulatedCanvas extends HTMLElement {
     return readback.getImageData(0, 0, source.width, source.height);
   }
 }
+
+// A page's own ImageData may start anywhere in its buffer.
+const wordsOf = ({ data }: ImageData) =>
+  data.byteOffset % 4 === 0
+    ? new Uint32Array(data.buffer, data.byteOffset, data.length / 4)
+    : new Uint32Array(data.slice().buffer);
 
 const DISSOLVE_MS = 800;
 

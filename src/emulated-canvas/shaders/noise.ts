@@ -1,5 +1,4 @@
 import {
-  makeCoarseNoise,
   makeNoise2D,
   NOISE_OFFSET_X,
   NOISE_OFFSET_Y,
@@ -9,6 +8,8 @@ import { clamp } from "../../lib/clamp.ts";
 import type { Shader } from "../shader.ts";
 
 const MAX_NOISE_STEP = 4;
+
+const OPAQUE = 0xff000000;
 
 // Fewer samples per feature visibly flatten its peaks.
 const NOISE_SAMPLES_PER_FEATURE = 7.5;
@@ -22,8 +23,9 @@ export const noise: Shader = {
   attributes: ["data-noise", "data-noise-scale", "data-noise-speed"],
   create() {
     const sample = makeNoise2D(NOISE_SEED);
-    let layer: ReturnType<typeof makeCoarseNoise> | undefined;
-    let field = new Float32Array(0);
+    let lattice = new Float32Array(0);
+    let line = new Float32Array(0);
+    let levels = new Int16Array(0);
     let clock = 0;
     let intensity = 0;
     let speed = 0;
@@ -41,34 +43,68 @@ export const noise: Shader = {
         );
       },
       active: () => intensity > 0,
-      apply(pixels, { width, height, elapsedMs }) {
-        if (layer === undefined || field.length !== width * height) {
-          layer = makeCoarseNoise(sample, width, height);
-          field = new Float32Array(width * height);
+      // Samples every `step` cells and fills between: near-identical for 1/step² of the cost.
+      apply(words, frame) {
+        const { width, height, elapsedMs, source, changed } = frame;
+        if (levels.length !== words.length)
+          levels = new Int16Array(words.length);
+        if (frame.count === levels.length) levels.fill(-1);
+        else for (let k = 0; k < frame.count; k += 1) levels[changed[k]] = -1;
+        let count = 0;
+        const columns = (Math.ceil((width - 1) / step) + 1) | 0;
+        const rows = (Math.ceil((height - 1) / step) + 1) | 0;
+        if (lattice.length !== columns * rows) {
+          lattice = new Float32Array(columns * rows);
+          line = new Float32Array(columns + 1);
         }
         clock += elapsedMs;
         const drift = clock * speed * 0.00005;
-        field.fill(0);
-        layer(
-          field,
-          step,
-          1 / feature,
-          drift + NOISE_OFFSET_X,
-          drift * 0.5 + NOISE_OFFSET_Y,
-          intensity,
-        );
-        for (let i = 0, cell = 0; i < pixels.length; i += 4, cell += 1) {
-          const level = field[cell] * 255;
-          // Over black, so a transparent pixel takes the noise rather than hiding it.
-          const opacity = pixels[i + 3] / 255;
-          for (let channel = i; channel < i + 3; channel += 1) {
-            const value = pixels[channel] * opacity;
-            pixels[channel] = value > level ? value : level;
+        const half = intensity * 0.5;
+        const spacing = step * (1 / feature);
+        for (let row = 0, k = 0; row < rows; row += 1) {
+          const y = row * spacing + (drift * 0.5 + NOISE_OFFSET_Y);
+          for (let column = 0; column < columns; column += 1, k += 1) {
+            const x = column * spacing + (drift + NOISE_OFFSET_X);
+            lattice[k] = half + half * sample(x, y);
           }
-          pixels[i + 3] = 255;
         }
+        for (let y = 0, at = 0; y < height; y += 1) {
+          const row = (y / step) | 0;
+          const above = row * columns;
+          const below = row + 1 < rows ? above + columns : above;
+          for (let column = 0; column < columns; column += 1) {
+            const top = lattice[above + column];
+            line[column] =
+              top + (lattice[below + column] - top) * (y / step - row);
+          }
+          line[columns] = line[columns - 1];
+          const end = at + width;
+          for (let column = 0; at < end; column += 1) {
+            let value = line[column];
+            const slope = (line[column + 1] - value) / step;
+            const stop = Math.min(end, at + step) | 0;
+            for (; at < stop; at += 1, value += slope) {
+              const level = (Math.fround(value) * 255 + 0.5) | 0;
+              if (level === levels[at]) continue;
+              levels[at] = level;
+              words[at] = lighten(source[at], level);
+              changed[count++] = at;
+            }
+          }
+        }
+        frame.count = count;
         return speed > 0 ? "idle" : "still";
       },
     };
   },
 };
+
+// Over black, so a transparent pixel takes the noise rather than hiding it.
+function lighten(word: number, level: number) {
+  const alpha = word >>> 24;
+  if (alpha === 0) return (level * 0x010101) | OPAQUE;
+  const lit = (shift: number) =>
+    Math.max(level, ((((word >> shift) & 255) * alpha + 127) / 255) | 0) <<
+    shift;
+  return lit(0) | lit(8) | lit(16) | OPAQUE;
+}

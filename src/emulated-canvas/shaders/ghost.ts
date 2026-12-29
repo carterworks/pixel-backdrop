@@ -25,8 +25,12 @@ const SETTLED_LEVELS = 1;
 export const ghost: Shader = {
   attributes: ["data-ghost", "data-ghost-rise", "data-ghost-fall"],
   create() {
-    // Floats, as 8-bit steps would stall a fade short of the frame.
-    let panel: Float32Array | undefined;
+    // Floats, as 8-bit steps would stall a fade short of the frame. Kept up only for fading pixels.
+    let panel = new Float32Array(0);
+    let target = new Uint32Array(0);
+    let fading = new Uint32Array(0);
+    let isFading = new Uint8Array(0);
+    let count = 0;
     let riseTau = 0;
     let fallTau = 0;
     let active = false;
@@ -39,34 +43,73 @@ export const ghost: Shader = {
         active = rise > 0 || fall > 0;
       },
       active: () => active,
-      apply(pixels, { elapsedMs }) {
-        if (panel?.length !== pixels.length) {
-          panel = Float32Array.from(pixels);
+      apply(words, frame) {
+        const pixels = new Uint8ClampedArray(words.buffer);
+        if (target.length !== words.length) {
+          panel = new Float32Array(pixels.length);
+          target = words.slice();
+          fading = new Uint32Array(words.length);
+          isFading = new Uint8Array(words.length);
           return "still";
         }
+        const { elapsedMs, changed } = frame;
         const rise = response(riseTau, elapsedMs);
         const fall = response(fallTau, elapsedMs);
-        let changing = false;
-        for (let pixel = 0; pixel < pixels.length; pixel += 4) {
-          // Per pixel, not per channel, or a colour change splits into a fast and a slow channel.
-          const brightening =
-            pixels[pixel] + pixels[pixel + 1] + pixels[pixel + 2] >
-            panel[pixel] + panel[pixel + 1] + panel[pixel + 2];
-          const share = brightening ? rise : fall;
-          for (let i = pixel; i < pixel + 4; i += 1) {
-            const target = pixels[i];
-            const level = panel[i] + (target - panel[i]) * share;
-            if (Math.abs(target - level) < SETTLED_LEVELS) {
-              panel[i] = target;
-            } else {
-              panel[i] = level;
-              pixels[i] = level;
-              changing = true;
-            }
+        // Drifting noise moves most pixels by one level, which any response settles at once.
+        const settles = Math.min(rise, fall) > 1e-6;
+        let shown = 0;
+        for (let k = 0; k < frame.count; k += 1) {
+          const at = changed[k];
+          const from = target[at];
+          const to = words[at];
+          if (to === from) continue;
+          target[at] = to;
+          if (isFading[at] === 1) continue;
+          if (settles && withinOne(from, to)) {
+            changed[shown++] = at;
+            continue;
+          }
+          isFading[at] = 1;
+          fading[count++] = at;
+          for (let c = 0; c < 4; c += 1) {
+            panel[at * 4 + c] = (from >>> (c * 8)) & 255;
           }
         }
-        return changing ? "active" : "still";
+        const fade = (i: number, share: number) => {
+          const goal = pixels[i];
+          const level = panel[i] + (goal - panel[i]) * share;
+          const changing = Math.abs(goal - level) >= SETTLED_LEVELS;
+          panel[i] = changing ? level : goal;
+          if (changing) pixels[i] = level;
+          return changing;
+        };
+        let kept = 0;
+        for (let k = 0; k < count; k += 1) {
+          const at = fading[k];
+          const i = at * 4;
+          words[at] = target[at];
+          changed[shown++] = at;
+          // Per pixel, not per channel, or a colour change splits into a fast and a slow channel.
+          const brightening =
+            pixels[i] + pixels[i + 1] + pixels[i + 2] >
+            panel[i] + panel[i + 1] + panel[i + 2];
+          const share = brightening ? rise : fall;
+          const red = fade(i, share);
+          const green = fade(i + 1, share);
+          const blue = fade(i + 2, share);
+          if (fade(i + 3, share) || red || green || blue) fading[kept++] = at;
+          else isFading[at] = 0;
+        }
+        frame.count = shown;
+        count = kept;
+        return count > 0 ? "active" : "still";
       },
     };
   },
 };
+
+const withinOne = (a: number, b: number) =>
+  Math.abs((a & 255) - (b & 255)) <= 1 &&
+  Math.abs(((a >>> 8) & 255) - ((b >>> 8) & 255)) <= 1 &&
+  Math.abs(((a >>> 16) & 255) - ((b >>> 16) & 255)) <= 1 &&
+  Math.abs((a >>> 24) - (b >>> 24)) <= 1;

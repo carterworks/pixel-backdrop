@@ -23,28 +23,21 @@ export const palette: Shader = {
     let dither = false;
     let invert = false;
     let stale = true;
-    const table = new Uint8ClampedArray(256 * 3);
+    const table = new Uint32Array(BAYER.length * 256);
+    const shades = new Uint8ClampedArray(table.buffer);
     return {
       configure(data) {
         const levels = Number.parseInt(data.paletteLevels ?? "");
-        const nextSteps = levels >= 2 ? levels - 1 : 0;
-        if (
-          base !== data.paletteBase ||
-          ink !== data.paletteInk ||
-          stops !== data.paletteStops ||
-          steps !== nextSteps
-        ) {
-          stale = true;
-        }
+        steps = levels >= 2 ? levels - 1 : 0;
+        stale = true;
         base = data.paletteBase;
         ink = data.paletteInk;
         stops = data.paletteStops;
-        steps = nextSteps;
         dither = data.paletteDither !== undefined;
         invert = data.paletteInvert !== undefined;
       },
       active: () => base !== undefined && ink !== undefined,
-      apply(pixels, { width }) {
+      apply(words, { width, changed, count }) {
         if (stale) {
           stale = false;
           const colours = [
@@ -53,7 +46,10 @@ export const palette: Shader = {
             ink!,
           ].map(colourRgb);
           const segments = colours.length - 1;
-          for (let level = 0; level < 256; level += 1) {
+          const step = dither && steps > 0 ? 255 / steps : 0;
+          for (let entry = 0; entry < table.length; entry += 1) {
+            const nudge = BAYER[entry >> 8] * step;
+            const level = clamp(Math.round((entry & 255) + nudge), 0, 255);
             const shade =
               steps > 0
                 ? (Math.round((level * steps) / 255) * 255) / steps
@@ -63,30 +59,30 @@ export const palette: Shader = {
             const from = colours[segment];
             const to = colours[segment + 1];
             for (let channel = 0; channel < 3; channel += 1) {
-              table[level * 3 + channel] =
+              shades[entry * 4 + channel] =
                 from[channel] +
                 (to[channel] - from[channel]) * (place - segment);
             }
+            shades[entry * 4 + 3] = 255;
           }
         }
-        const step = dither && steps > 0 ? 255 / steps : 0;
-        for (let i = 0; i < pixels.length; i += 4) {
-          let luma =
-            // Rec. 709 weights in 256ths.
-            (pixels[i] * 54 + pixels[i + 1] * 183 + pixels[i + 2] * 19) >> 8;
-          if (invert) luma = 255 - luma;
-          let level = ((luma * pixels[i + 3]) / 255) | 0;
-          if (step > 0) {
-            const pixel = i >> 2;
-            const threshold =
-              BAYER[(((pixel / width) & 3) << 2) | ((pixel % width) & 3)];
-            level = clamp(Math.round(level + threshold * step), 0, 255);
+        for (let k = 0; k < count; k += 1) {
+          const at = changed[k];
+          const word = words[at];
+          // Rec. 709 weights in 256ths.
+          const luma =
+            ((word & 255) * 54 +
+              ((word >> 8) & 255) * 183 +
+              ((word >> 16) & 255) * 19) >>
+            8;
+          const alpha = word >>> 24;
+          let level = invert ? 255 - luma : luma;
+          if (alpha < 255) level = ((level * alpha) / 255) | 0;
+          if (dither) {
+            const y = (at / width) | 0;
+            level |= ((y & 3) << 10) | (((at - y * width) & 3) << 8);
           }
-          const entry = level * 3;
-          pixels[i] = table[entry];
-          pixels[i + 1] = table[entry + 1];
-          pixels[i + 2] = table[entry + 2];
-          pixels[i + 3] = 255;
+          words[at] = table[level];
         }
         return "still";
       },

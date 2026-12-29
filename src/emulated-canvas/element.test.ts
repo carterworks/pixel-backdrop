@@ -80,6 +80,11 @@ test("a palette runs luma from base to ink through its stops, snapped to its lev
   canvas.dataset.paletteLevels = "3";
   await advance(16);
   expect(reds()).toEqual([0, 255, 255, 0]);
+
+  screen()[0].clearRect();
+  screen()[0].canvas!.dispatchEvent(new Event("contextrestored"));
+  await advance(16);
+  expect(reds()).toEqual([0, 255, 255, 0]);
 });
 
 test("a ghost fades the last frame out over time, then lets the canvas rest", async () => {
@@ -106,8 +111,11 @@ test("drifting noise presents at about 8 fps", async () => {
   expect(work).toHaveLength(8);
 });
 
-test("a transition dissolves the frame on show into the next over 800 ms", async () => {
-  const canvas = mount(32);
+test.each<Record<string, string>>([
+  {},
+  { ghost: "50" },
+])("a transition dissolves the frame on show into the next over 800 ms %o", async (data) => {
+  const canvas = mount(32, data);
   draw(canvas, 255);
   await advance(16);
   canvas.transition();

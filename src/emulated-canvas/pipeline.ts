@@ -38,17 +38,13 @@ export class Pipeline {
     return any;
   }
 
-  apply(
-    pixels: Uint8ClampedArray,
-    frame: ShaderFrame,
-    sinceDrawMs: number,
-  ): Pace {
+  apply(words: Uint32Array, frame: ShaderFrame, sinceDrawMs: number): Pace {
     let active = false;
     let idle = false;
     for (let index = 0; index < this.#passes.length; index += 1) {
       const pass = this.#passes[index];
       if (!pass.active()) continue;
-      const pace = pass.apply(pixels, frame);
+      const pace = pass.apply(words, frame);
       active ||= pace === "active";
       idle ||= pace === "idle";
     }
